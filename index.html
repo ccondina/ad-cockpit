@@ -680,6 +680,7 @@ svg.leaflet-image-layer.leaflet-interactive path {
 .leaflet-container{font-family:inherit}
 .leaflet-popup-content{font-family:inherit;font-size:13px}
 .leaflet-popup-content a{color:var(--teal-d);font-weight:600}.att-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(92px,1fr));gap:10px;margin-bottom:8px}.att{position:relative;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:var(--surface);box-shadow:var(--shadow-sm);cursor:pointer}.att:active{transform:scale(.97)}.att .thumb{height:70px;display:grid;place-items:center;background:var(--surface2);overflow:hidden}.att .thumb img{width:100%;height:100%;object-fit:cover}.att .an{font-size:10.5px;padding:5px 6px 0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600}.att .att-sz{font-size:9.5px;color:var(--ink3);padding:1px 6px 5px}.att .del{position:absolute;top:3px;right:3px;width:22px;height:22px;border-radius:7px;background:rgba(0,0,0,.55);color:#fff;display:grid;place-items:center;font-size:11px}
+@media(max-width:480px){#themeBtn,#homeBtn{display:none}}
 </style>
 
 <style>
@@ -1149,7 +1150,7 @@ const store={_mem:{},ok:true,
 store.init();
 
 const KEY="ad_cockpit_v1";
-const APP_VERSION="5.6";
+const APP_VERSION="6.0";
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
 const todayStr=()=>new Date().toLocaleDateString("sv-SE");
 const STAGES=[
@@ -1177,7 +1178,8 @@ function DEFAULT_GUIDES(){ return [
 const fresh=()=>({meta:{version:4,owner:"Bine",sub:"Außendienst · synlab",weeklyGoal:15,theme:"auto",cadence:{...DEFAULT_CADENCE},created:todayStr(),updatedAt:new Date().toISOString(),lastExport:null},customers:[],visits:[],tasks:[],pipeline:[],knowledge:{portfolio:"",nutzen:"",objections:[]},emailTemplates:DEFAULT_TEMPLATES(),guides:DEFAULT_GUIDES(),complaints:[],importHistory:[],weeklyNotes:{},attachments:[],preanalytics:[],trips:[]});
 
 let DB;
-try{ DB=JSON.parse(store.get(KEY))||fresh(); if(!DB.meta)DB=fresh(); }catch(e){ DB=fresh(); }
+try{ DB=JSON.parse(store.get(KEY))||fresh(); if(!DB.meta||!Array.isArray(DB.customers)){ store.set(KEY+"_defekt",store.get(KEY)); DB=fresh(); } }catch(e){ try{ store.set(KEY+"_defekt",store.get(KEY)); }catch(x){} DB=fresh(); }
+["visits","tasks","pipeline"].forEach(k=>{ if(!Array.isArray(DB[k]))DB[k]=[]; });
 if(!DB.knowledge)DB.knowledge={portfolio:"",nutzen:"",objections:[]};
 if(DB.meta.weeklyGoal==null)DB.meta.weeklyGoal=15;
 if(!DB.meta.cadence)DB.meta.cadence={...DEFAULT_CADENCE};
@@ -1192,7 +1194,7 @@ if(!DB.attachments)DB.attachments=[];
 if(!DB.meta.fontScale)DB.meta.fontScale="normal";
 if(DB.meta.notify==null)DB.meta.notify=false;
 let _quotaWarned=false;
-function save(){ DB.meta.updatedAt=new Date().toISOString(); const ok=store.set(KEY,JSON.stringify(DB)); if(!ok&&store.ok){ if(!_quotaWarned){ _quotaWarned=true; try{ toast("⚠️ Speicher voll – bitte Voll-Backup ziehen und alte Dokumente aufräumen!",{label:"Backup",fn:exportFullBackup}); }catch(e){} } } else if(ok){ _quotaWarned=false; } return ok; }
+function save(){ _lv=null; DB.meta.updatedAt=new Date().toISOString(); const ok=store.set(KEY,JSON.stringify(DB)); if(!ok&&store.ok){ if(!_quotaWarned){ _quotaWarned=true; try{ toast("⚠️ Speicher voll – bitte Voll-Backup ziehen und alte Dokumente aufräumen!",{label:"Backup",fn:exportFullBackup}); }catch(e){} } } else if(ok){ _quotaWarned=false; } return ok; }
 
 /* ===== Undo ===== */
 let undoSnap=null;
@@ -1212,13 +1214,16 @@ function dueLabel(s){ if(!s)return{t:"",c:""}; const t=todayStr();
   if(s<t)return{t:"überfällig",c:"b-red"}; if(s===t)return{t:"heute",c:"b-amber"};
   const diff=(new Date(s)-new Date(t))/864e5; if(diff===1)return{t:"morgen",c:"b-amber"}; if(diff<=7)return{t:fmtDate(s),c:"b-amber"}; return{t:fmtDate(s),c:""}; }
 function waNumber(p){ let d=(p||"").replace(/[^0-9]/g,""); if(d.startsWith("00"))d=d.slice(2); else if(d.startsWith("0"))d="49"+d.slice(1); return d; }
-function appleMaps(name,adr){ return "https://maps.apple.com/?q="+encodeURIComponent([name,adr].filter(Boolean).join(" ")); }
-function appleRoute(q){ return "https://maps.apple.com/?daddr="+encodeURIComponent(q)+"&dirflg=d"; }
+const MAPS_OLD=(()=>{ const m=(navigator.userAgent||"").match(/OS (\d+)[._](\d+)/); return !!m&&/iP(hone|ad|od)/.test(navigator.userAgent)&&(+m[1]<18||(+m[1]===18&&+m[2]<4)); })();
+function appleMaps(name,adr){ const q=encodeURIComponent([name,adr].filter(Boolean).join(" ")); return MAPS_OLD?"https://maps.apple.com/?q="+q:"https://maps.apple.com/search?query="+q; }
+function appleRoute(q){ q=encodeURIComponent(q); return MAPS_OLD?"https://maps.apple.com/?daddr="+q+"&dirflg=d":"https://maps.apple.com/directions?destination="+q+"&mode=driving"; }
+function applePlace(name,lat,lng){ const n=encodeURIComponent(name); return MAPS_OLD?`https://maps.apple.com/?ll=${lat},${lng}&q=${n}`:`https://maps.apple.com/place?coordinate=${lat},${lng}&name=${n}`; }
 function daysAgo(dateStr){ if(!dateStr)return null; return Math.floor((new Date(todayStr())-new Date(dateStr))/864e5); }
-function lastVisitDate(cid){ const ds=DB.visits.filter(v=>v.customerId===cid&&v.date).map(v=>v.date).sort(); return ds.length?ds[ds.length-1]:null; }
+let _lv=null;
+function lastVisitDate(cid){ if(!_lv){ _lv=new Map(); DB.visits.forEach(v=>{ if(v.date&&v.date>(_lv.get(v.customerId)||""))_lv.set(v.customerId,v.date); }); } return _lv.get(cid)||null; }
 function addDays(n){ const d=new Date(); d.setDate(d.getDate()+n); return d.toLocaleDateString("sv-SE"); }
 function mondayOf(d){ const x=new Date(d); const day=(x.getDay()+6)%7; x.setDate(x.getDate()-day); return x.toLocaleDateString("sv-SE"); }
-function visitsThisWeek(){ const mon=mondayOf(todayStr()),t=todayStr(); return DB.visits.filter(v=>v.date&&v.date>=mon&&v.date<=t).length; }
+function visitsThisWeek(){ const mon=mondayOf(todayStr()),t=todayStr(); return DB.visits.filter(v=>isBesuch(v)&&v.date&&v.date>=mon&&v.date<=t).length; }
 function careDue(){ return DB.customers.filter(c=>{ const cad=DB.meta.cadence[c.status]; if(!cad)return false; const lv=lastVisitDate(c.id); return lv?daysAgo(lv)>=cad:true; }); }
 
 function toast(msg,action){ const t=$("#toast"); t.innerHTML=`<span>${esc(msg)}</span>`;
@@ -1229,7 +1234,8 @@ function toast(msg,action){ const t=$("#toast"); t.innerHTML=`<span>${esc(msg)}<
 let state={view:"heute",customerId:null,custFilter:"alle",custSearch:"",custLK:"alle"};
 function nav(v){ state.view=v; if(v!=="kundeDetail")state.customerId=null; render(); document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.goto===v)); window.scrollTo(0,0); }
 
-function render(){ const v=state.view;
+function dropMap(){ try{ if(karteMap){ karteMap.stop(); karteMap.remove(); } }catch(e){} karteMap=null; }
+function render(){ _lv=null; const v=state.view; if(state._loc)dropMap();
   if(state._back){ state._back=false; state._loc={view:v,customerId:state.customerId}; }
   else { const loc={view:v,customerId:state.customerId||null}; if(!state._loc||state._loc.view!==loc.view||state._loc.customerId!==loc.customerId){ if(state._loc){ (state._hist=state._hist||[]).push(state._loc); if(state._hist.length>40)state._hist.shift(); } state._loc=loc; } }
   { const bb=$("#backBtn"); if(bb)bb.style.visibility=((state._hist&&state._hist.length)?"visible":"hidden"); }
@@ -1238,7 +1244,7 @@ function render(){ const v=state.view;
   else if(v==="wissen")renderWissen(); else if(v==="daten")renderDaten();
   else if(v==="dashboard")renderDashboard(); else if(v==="reklamationen")renderReklamationen();
   else if(v==="textbausteine")renderTextbausteine(); else if(v==="anleitungen")renderAnleitungen();
-  else if(v==="wochenrueckblick")renderWochenrueckblick(); else if(v==="importhistorie")renderImportHistorie(); else if(v==="karte")renderKarte(); else if(v==="praeanalytik")renderPraeanalytik(); else if(v==="betreuung")renderBetreuung(); else if(v==="ziele")renderZiele(); else if(v==="fahrtenbuch")renderFahrtenbuch(); else if(v==="suche")renderSuche();
+  else if(v==="wochenrueckblick")renderWochenrueckblick(); else if(v==="importhistorie")renderImportHistorie(); else if(v==="karte")renderKarte(); else if(v==="praeanalytik")renderPraeanalytik(); else if(v==="betreuung")renderBetreuung(); else if(v==="ziele")renderZiele(); else if(v==="einarbeitung")renderEinarbeitung(); else if(v==="scout")renderScout(); else if(v==="tour")renderTour(); else if(v==="vorbereitung")renderPrep(); else if(v==="wochenbericht")renderBericht(); else if(v==="fahrtenbuch")renderFahrtenbuch(); else if(v==="suche")renderSuche();
   else{ state.view="heute"; renderHeute(); }
   $("#fab").style.display=(["heute","kunden","pipeline","aufgaben"].includes(state.view))?"grid":"none"; }
 function storageBanner(){ return store.ok?"":`<div class="banner">⚠️ Speicherung im Vorschaufenster nicht möglich. <b>Datei herunterladen</b> und im Browser öffnen – dann bleibt alles erhalten.</div>`; }
@@ -1274,6 +1280,7 @@ function renderHeute(){
       <div class="tile" style="--tc:var(--coral)"><div class="k num">${dueNow.length}</div><div class="l">Fällig</div></div>
     </div>`;
 
+  html+=tourHeuteCard()+onbHeuteCard()+scoutHeuteCard();
   html+=`<div class="sec"><div class="sec-head"><span class="sd" style="background:var(--coral)"></span><h2>Heute unterwegs · fällig</h2>${dueNow.length?`<span class="count">${dueNow.length}</span>`:""}</div>`;
   if(dueNow.length){
     const groups={}; dueNow.forEach(x=>{ const c=x.customerId?cust(x.customerId):null; const lk=c&&c.landkreis?c.landkreis:"Ohne Landkreis"; (groups[lk]=groups[lk]||[]).push(x); });
@@ -1356,11 +1363,12 @@ function renderDetail(){
   const contacts=c.contacts||[]; const adr=[c.strasse,c.plzOrt].filter(Boolean).join(", ");
   let html=`<div class="view"><button class="back" data-goto="kunden"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Kunden</button>
     <div class="detail-head"><div class="avatar ${avatarClass(c.name)}">${initials(c.name)}</div><div style="flex:1"><h1>${esc(c.name)}</h1><p>${esc(c.type||"")}${c.fachrichtung?" · "+esc(c.fachrichtung):""}</p><div style="margin-top:8px"><span class="badge ${st.c}">${st.l}</span> ${c.prio?`<span class="badge b-${c.prio==="hoch"?"red":c.prio==="mittel"?"amber":"inaktiv"}" style="margin-left:4px">Prio ${esc(c.prio)}</span>`:""}</div></div></div>
-    <div class="btn-row" style="margin-bottom:6px"><button class="btn sm" data-add="visit" data-cid="${c.id}">＋ Besuch/Kontakt</button><button class="btn sm ghost" data-add="task" data-cid="${c.id}">＋ Wiedervorlage</button><a class="btn sm ghost" href="${appleMaps(c.name,adr)}" target="_blank" rel="noopener">📍 Karte</a><a class="btn sm ghost" href="${appleRoute(adr||c.name)}" target="_blank" rel="noopener">🧭 Route</a><button class="btn sm ghost" data-mail="${c.id}">✉️ Mail</button><button class="btn sm ghost" data-rekl="${c.id}">⚠ Reklamation</button><button class="btn sm ghost" data-print="${c.id}">🖨 Steckbrief</button><button class="btn sm ghost" data-edit="customer" data-cid="${c.id}">Bearbeiten</button></div>
+    <div class="btn-row" style="margin-bottom:6px"><button class="btn sm" data-prep="${c.id}" style="background:var(--indigo)">Vorbereiten</button><button class="btn sm" data-add="visit" data-cid="${c.id}">＋ Besuch/Kontakt</button><button class="btn sm ghost" data-add="task" data-cid="${c.id}">＋ Wiedervorlage</button><a class="btn sm ghost" href="${appleMaps(c.name,adr)}" target="_blank" rel="noopener">📍 Karte</a><a class="btn sm ghost" href="${appleRoute(adr||c.name)}" target="_blank" rel="noopener">🧭 Route</a><button class="btn sm ghost" data-mail="${c.id}">✉️ Mail</button><button class="btn sm ghost" data-rekl="${c.id}">⚠ Reklamation</button><button class="btn sm ghost" data-print="${c.id}">🖨 Steckbrief</button><button class="btn sm ghost" data-edit="customer" data-cid="${c.id}">Bearbeiten</button></div>
     <div class="subtitle">Stammdaten</div><div class="card" style="padding:2px 14px">`;
   if(c.landkreis)html+=kv("Landkreis",esc(c.landkreis));
   if(c.stadtteil)html+=kv("Ort/Stadtteil",esc(c.stadtteil));
   if(adr)html+=kv("Adresse",`<a href="${appleMaps(c.name,adr)}" target="_blank" rel="noopener">${esc(adr)} ↗</a>`);
+  if(c.sprechzeiten)html+=kv("Sprechzeiten",esc(ohText(c.sprechzeiten))); { const b=bestVisit(c,todayStr()); if(b)html+=kv("Besuchszeit heute",b.txt); }
   if(c.potenzial)html+=kv("Potenzial",esc(c.potenzial));
   if(c.potenzialNum)html+=kv("Wert/Woche",`${esc(c.potenzialNum)}`);
   if((c.tags||[]).length)html+=kv("Etiketten",c.tags.map(t=>`<span class="badge b-indigo" style="margin-right:4px">${esc(t)}</span>`).join(""));
@@ -1521,7 +1529,7 @@ function renderDaten(){
     <div class="${staleE?'warn':'info'}">${lastExp?`Zuletzt gesichert: <b>${lastExp.toLocaleDateString("de-DE")}${daysSince>0?` (vor ${daysSince} Tag${daysSince===1?"":"en"})`:" (heute)"}</b>.`:"Noch nie gesichert."}${staleE?" Sichere regelmäßig.":""}</div>
     <div class="know-block"><h3>📥 Kunden aus Excel / CSV importieren</h3><p class="muted" style="margin-top:0">Liste in Excel als <b>CSV UTF-8</b> speichern und hier importieren. Am einfachsten: erst Vorlage laden, ausfüllen, importieren.</p><div class="btn-row"><button class="btn indigo" id="doCsvImport">CSV importieren</button><button class="btn ghost" id="dlTemplate">Vorlage herunterladen</button><button class="btn ghost" id="goHist">Import-Historie</button></div><input type="file" id="csvIn" accept=".csv,text/csv" style="display:none"></div>
     <div class="know-block"><h3>📤 Backup &amp; Geräte-Sync</h3><p class="muted" style="margin-top:0"><b>Voll-Backup</b> sichert Daten <b>und</b> alle Dokumente in einer ZIP-Datei – das ist die sichere Sicherung. Das reine JSON-Backup enthält keine Fotos/PDFs.</p><div class="btn-row"><button class="btn" id="doFullExport" style="background:var(--teal)">🔒 Voll-Backup (ZIP)</button><button class="btn ghost" id="doImport">Backup importieren</button></div><div class="btn-row" style="margin-top:8px"><button class="btn ghost sm" id="doExport">Nur Daten (JSON)</button><button class="btn ghost sm" id="doZip">Nur Dokumente (ZIP)</button></div><input type="file" id="fileIn" accept="application/json,.json,.zip,application/zip" style="display:none"><p class="muted" style="margin-top:10px;font-size:12px">Import erkennt automatisch, ob es ein JSON- oder ein Voll-Backup (ZIP) ist.</p></div>
-    <div class="know-block"><h3>📲 Als App installieren</h3><p class="muted" style="margin-top:0">AD-Cockpit lässt sich wie eine echte App aufs iPhone legen – mit eigenem Symbol, Vollbild und offline.</p><p style="margin:6px 0 2px"><b>iPhone (Safari):</b> Seite öffnen → <b>Teilen</b>-Symbol → <b>„Zum Home-Bildschirm“</b>.</p><p style="margin:2px 0"><b>Android (Chrome):</b> Menü ⋮ → <b>„App installieren“</b> bzw. „Zum Startbildschirm“.</p><p class="muted" style="font-size:12px;margin-top:8px">Wichtig: Das klappt nur, wenn die Datei über einen <b>Link (Adresse)</b> geöffnet wird – z. B. aus SharePoint/Intranet oder einem einfachen Web-Hosting. Eine rein lokal in „Dateien“ gespeicherte HTML lässt sich am iPhone nicht als App ablegen.</p></div><div class="know-block"><h3>🔒 App-Sperre</h3><p class="muted" style="margin-top:0">${pinIsSet()?"Die App ist mit einem Code gesichert. Beim Öffnen und nach dem Wechsel in andere Apps wird der Code abgefragt.":"Sichere die App mit einem 4–6-stelligen Code – empfohlen, da Kunden- und Ansprechpartnerdaten aus dem Gesundheitsumfeld auf dem Gerät liegen."}</p><div class="btn-row">${pinIsSet()?'<button class="btn ghost" id="pinChange">Code ändern</button><button class="btn ghost" id="pinRemove" style="color:var(--coral)">Sperre entfernen</button>':'<button class="btn" id="pinSet">App-Sperre einrichten</button>'}</div></div>
+    <div class="know-block"><h3>📶 Offline-Speicher</h3><p class="muted" style="margin-top:0" id="swInfo">Wird geprüft …</p></div><div class="know-block"><h3>📲 Als App installieren</h3><p class="muted" style="margin-top:0">AD-Cockpit lässt sich wie eine echte App aufs iPhone legen – mit eigenem Symbol, Vollbild und offline.</p><p style="margin:6px 0 2px"><b>iPhone (Safari):</b> Seite öffnen → <b>Teilen</b>-Symbol → <b>„Zum Home-Bildschirm“</b>.</p><p style="margin:2px 0"><b>Android (Chrome):</b> Menü ⋮ → <b>„App installieren“</b> bzw. „Zum Startbildschirm“.</p><p class="muted" style="font-size:12px;margin-top:8px">Wichtig: Das klappt nur, wenn die Datei über einen <b>Link (Adresse)</b> geöffnet wird – z. B. aus SharePoint/Intranet oder einem einfachen Web-Hosting. Eine rein lokal in „Dateien“ gespeicherte HTML lässt sich am iPhone nicht als App ablegen.</p></div><div class="know-block"><h3>🔒 App-Sperre</h3><p class="muted" style="margin-top:0">${pinIsSet()?"Die App ist mit einem Code gesichert. Beim Öffnen und nach dem Wechsel in andere Apps wird der Code abgefragt.":"Sichere die App mit einem 4–6-stelligen Code – empfohlen, da Kunden- und Ansprechpartnerdaten aus dem Gesundheitsumfeld auf dem Gerät liegen."}</p><div class="btn-row">${pinIsSet()?'<button class="btn ghost" id="pinChange">Code ändern</button><button class="btn ghost" id="pinRemove" style="color:var(--coral)">Sperre entfernen</button>':'<button class="btn" id="pinSet">App-Sperre einrichten</button>'}</div></div>
     <div class="warn" style="margin-top:0">⚠️ Backup-Import <b>ersetzt</b> alle Daten dieses Geräts. Immer das <b>neuere</b> Backup importieren. „Rückgängig“ steht direkt danach kurz bereit.</div>
     <div class="know-block"><h3>👤 Einstellungen</h3>
       <div class="field"><label>Name (Begrüßung)</label><input id="ownerIn" value="${esc(DB.meta.owner)}"></div>
@@ -1537,7 +1545,7 @@ function renderDaten(){
   { const fe=$("#doFullExport"); if(fe)fe.onclick=exportFullBackup; const dz=$("#doZip"); if(dz)dz.onclick=exportAttachmentsZip; }
   $("#doCsvImport").onclick=()=>$("#csvIn").click(); $("#csvIn").onchange=importCsv; $("#dlTemplate").onclick=downloadTemplate;
   const gh=$("#goHist"); if(gh)gh.onclick=()=>nav("importhistorie");
-  const cb=$("#cleanupBtn"); if(cb)cb.onclick=cleanupOrphans; try{ fillStorageBudget(); }catch(e){}
+  swInfo(); const cb=$("#cleanupBtn"); if(cb)cb.onclick=cleanupOrphans; try{ fillStorageBudget(); }catch(e){}
   { const ps=$("#pinSet"); if(ps)ps.onclick=pinSetupFlow; const pc=$("#pinChange"); if(pc)pc.onclick=pinSetupFlow; const pr=$("#pinRemove"); if(pr)pr.onclick=pinRemoveFlow; }
   $("#saveSettings").onclick=()=>{ DB.meta.owner=$("#ownerIn").value.trim()||"Bine"; DB.meta.sub=$("#subIn").value.trim(); const g=parseInt($("#goalIn2").value,10); if(g>0)DB.meta.weeklyGoal=g; save(); $("#brandSub").textContent=(DB.meta.sub||"Außendienst · synlab")+" · v"+APP_VERSION; toast("Gespeichert"); };
   const ld=$("#loadDemo"); if(ld)ld.onclick=loadDemo;
@@ -1557,11 +1565,12 @@ if(!DB.attachments)DB.attachments=[];
 /* ===== CSV ===== */
 const CSV_COLS=["Name","Typ","Fachrichtung","Landkreis","Ort/Stadtteil","Straße","PLZ/Ort","Status","Priorität","Potenzial","Wert/Woche","Ansprechpartner","Rolle","Telefon","E-Mail","Notiz"];
 function downloadTemplate(){ const header=CSV_COLS.join(";"); const ex=["Hausarztpraxis Dr. Berger","Praxis","Allgemeinmedizin","München (Stadt)","Schwabing","Leopoldstr. 45","80802 München","Zielkunde","hoch","~40 Proben/Woche","40","Dr. Anna Berger","Arzt/Ärztin","089 1234567","praxis@example.de","Erstkontakt positiv"].join(";"); const csv="\uFEFF"+header+"\r\n"+ex+"\r\n"; const blob=new Blob([csv],{type:"text/csv;charset=utf-8"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="AD-Cockpit_Vorlage.csv"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),1000); toast("Vorlage geladen"); }
-function parseCSV(text){ text=text.replace(/^\uFEFF/,""); const first=text.split("\n")[0]; const delim=(first.split(";").length>=first.split(",").length)?";":","; const rows=[]; let row=[],field="",inQ=false;
+function readCsvText(f,cb){ const r=new FileReader(); r.onload=()=>{ let t; try{ t=new TextDecoder("utf-8",{fatal:true}).decode(r.result); }catch(e){ t=new TextDecoder("windows-1252").decode(r.result); } cb(t); }; r.onerror=()=>toast("Datei konnte nicht gelesen werden"); r.readAsArrayBuffer(f); }
+function parseCSV(text){ text=text.replace(/^\uFEFF/,""); const first=text.split("\n")[0]; const delim=(first.split("\t").length>first.split(";").length)?"\t":(first.split(";").length>=first.split(",").length)?";":","; const rows=[]; let row=[],field="",inQ=false;
   for(let i=0;i<text.length;i++){ const ch=text[i]; if(inQ){ if(ch==='"'){ if(text[i+1]==='"'){field+='"';i++;} else inQ=false; } else field+=ch; } else { if(ch==='"')inQ=true; else if(ch===delim){row.push(field);field="";} else if(ch==="\n"){row.push(field);rows.push(row);row=[];field="";} else if(ch==="\r"){} else field+=ch; } }
   if(field.length||row.length){ row.push(field); rows.push(row); } return rows.filter(r=>r.some(c=>c.trim()!=="")); }
-function importCsv(e){ const f=e.target.files[0]; if(!f)return; const r=new FileReader(); r.onload=()=>{ try{
-    const rows=parseCSV(r.result); if(rows.length<2)throw 0; const head=rows[0].map(h=>h.trim().toLowerCase());
+function importCsv(e){ const f=e.target.files[0]; if(!f)return; readCsvText(f,txt=>{ try{
+    const rows=parseCSV(txt); if(rows.length<2)throw 0; const head=rows[0].map(h=>h.trim().toLowerCase());
     const col=names=>{ for(const n of names){ const i=head.indexOf(n.toLowerCase()); if(i>=0)return i; } return -1; };
     const ci={name:col(["Name","Praxis","Kunde"]),typ:col(["Typ","Art"]),fach:col(["Fachrichtung","Fach"]),lk:col(["Landkreis","LK","Kreis"]),ort:col(["Ort/Stadtteil","Ort","Stadtteil"]),str:col(["Straße","Strasse","Adresse"]),plz:col(["PLZ/Ort","PLZ"]),status:col(["Status"]),prio:col(["Priorität","Prio","Prioritaet"]),pot:col(["Potenzial","Potential"]),potn:col(["Wert/Woche","Wert","Volumen"]),ap:col(["Ansprechpartner","Kontakt","AP"]),rolle:col(["Rolle","Funktion"]),tel:col(["Telefon","Tel","Phone"]),mail:col(["E-Mail","Email","Mail"]),notiz:col(["Notiz","Bemerkung"])};
     if(ci.name<0){ toast("Spalte „Name“ fehlt – bitte Vorlage nutzen"); e.target.value=""; return; }
@@ -1574,7 +1583,7 @@ function importCsv(e){ const f=e.target.files[0]; if(!f)return; const r=new File
     confirmSheet(`${newC.length} Kunde(n) importieren? Werden hinzugefügt (bestehende bleiben erhalten).`,()=>{ snapshot(); DB.customers=DB.customers.concat(newC);
       const dataRows=rows.slice(1); const cap=500; DB.importHistory.push({id:uid(),date:new Date().toISOString(),filename:(f.name||"Import.csv"),count:newC.length,headers:rows[0],rows:dataRows.slice(0,cap),truncated:dataRows.length>cap});
       save(); nav("kunden"); toast(`${newC.length} importiert`,{label:"Rückgängig",fn:undo}); },"Importieren");
-  }catch(err){ toast("CSV konnte nicht gelesen werden"); } e.target.value=""; }; r.readAsText(f,"UTF-8"); }
+  }catch(err){ toast("CSV konnte nicht gelesen werden"); } e.target.value=""; }); }
 
 /* ===== Demo ===== */
 function loadDemo(){ const c1=uid(),c2=uid(),c3=uid();
@@ -1597,17 +1606,19 @@ function loadDemo(){ const c1=uid(),c2=uid(),c3=uid();
 
 /* ===== Diktat + Protokoll-Strukturierung ===== */
 let rec=null, recActive=false;
-function extractDate(text){ const t=text.toLowerCase(); let m;
-  if(m=t.match(/in (\d+) tag/)) return addDays(+m[1]);
-  if(m=t.match(/in (\d+) woche/)) return addDays(+m[1]*7);
-  if(t.indexOf("übernächste woche")>=0) return addDays(14);
-  if(t.indexOf("nächste woche")>=0) return addDays(7);
-  if(t.indexOf("übermorgen")>=0) return addDays(2);
-  if(t.indexOf("morgen")>=0) return addDays(1);
+function extractDate(text){ const t=text.toLowerCase(); let m; const Z={ein:1,eine:1,einem:1,einer:1,zwei:2,drei:3,vier:4,"fünf":5,sechs:6,sieben:7,acht:8,zehn:10,vierzehn:14}; const num=x=>Z[x]||parseInt(x,10)||0;
+  const re=/(\d{1,2})\.\s?(\d{1,2})\.(\s?(\d{4}|\d{2})(?!\d))?/g; while((m=re.exec(t))){ const d=+m[1],mo=+m[2]; if(d<1||d>31||mo<1||mo>12)continue; let y=m[4]?(+m[4]<100?2000+ +m[4]:+m[4]):new Date().getFullYear(); let dt=new Date(y,mo-1,d); if(dt.getMonth()!==mo-1)continue; let r=dt.toLocaleDateString("sv-SE"); if(!m[4]&&r<todayStr())r=new Date(y+1,mo-1,d).toLocaleDateString("sv-SE"); if(r>=todayStr())return r; }
+  if(m=t.match(/in (\d+|[a-zäöü]+) tag/)){ const n=num(m[1]); if(n)return addDays(n); }
+  if(m=t.match(/in (\d+|[a-zäöü]+) woche/)){ const n=num(m[1]); if(n)return addDays(n*7); }
   const wd={"montag":1,"dienstag":2,"mittwoch":3,"donnerstag":4,"freitag":5,"samstag":6,"sonntag":0};
-  for(const name in wd){ if(t.indexOf(name)>=0){ const cur=new Date().getDay(); let diff=(wd[name]-cur+7)%7; if(diff===0)diff=7; return addDays(diff); } }
-  if(m=t.match(/(\d{1,2})\.(\d{1,2})\.?(\d{2,4})?/)){ let d=+m[1],mo=+m[2],y=m[3]?(+m[3]<100?2000+ +m[3]:+m[3]):new Date().getFullYear(); const dt=new Date(y,mo-1,d); if(!isNaN(dt.getTime())) return dt.toLocaleDateString("sv-SE"); }
+  for(const name in wd){ if(new RegExp("(nächsten?|kommenden?|am|bis|diesen?|wieder) "+name).test(t)){ const cur=new Date().getDay(); let diff=(wd[name]-cur+7)%7; if(diff===0)diff=7; return addDays(diff); } }
+  if(t.indexOf("übernächste woche")>=0)return addDays(14);
+  if(/nächster? woche/.test(t))return addDays(7);
+  if(t.indexOf("übermorgen")>=0)return addDays(2);
+  if(/(^|[^a-zäöü])morgen(?![a-zäöü])/.test(t.replace(/(guten|am|heute|jeden|gestern) morgen/g,"")))return addDays(1);
   return ""; }
+/* Nur bei klarer Aussage „Muster/Angebot … abgegeben“ */
+const GIVEN=w=>new RegExp("(?:"+w+")[^.!?]{0,60}(?:abgegeben|dagelassen|übergeben|überreicht|mitgebracht|ausgehändigt|vorgelegt|verschickt)|(?:abgegeben|dagelassen|übergeben|überreicht|vorgelegt)[^.!?]{0,30}(?:"+w+")","i");
 function structureReport(raw){ const text=(raw||"").replace(/\s+/g," ").trim(); if(!text)return null;
   const sents=text.split(/[.!?]+\s+/).map(s=>s.trim().replace(/[.!?]+$/,"")).filter(Boolean);
   const nextCues=["nächste schritt","nächster schritt","als nächstes","wiedervorlage","nachfassen","muss noch","noch zu","zu tun","erinnern","termin ausmachen","termin vereinbaren","termin machen","angebot schicken","angebot senden","unterlagen schicken","rückruf","anrufen","vorbeibringen","vorbeischauen","zurückkommen","zurückrufen","schicken wir","liefern"];
@@ -1615,7 +1626,7 @@ function structureReport(raw){ const text=(raw||"").replace(/\s+/g," ").trim(); 
   let topic="",next=[],outcome=[];
   sents.forEach(s=>{ const l=s.toLowerCase(); if(nextCues.some(c=>l.indexOf(c)>=0))next.push(s); else if(!topic&&topicCues.some(c=>l.indexOf(c)>=0))topic=s; else outcome.push(s); });
   if(!topic)topic=sents[0]||"";
-  return { topic, outcome:outcome.join(". ")+(outcome.length?".":""), nextStep:next.join("; "), followupDate:extractDate(text), muster:/muster|probe|testset|testkit/i.test(text)||/\bproben?\b/i.test(text), angebot:/angebot|preis|kondition/i.test(text) }; }
+  return { topic, outcome:outcome.join(". ")+(outcome.length?".":""), nextStep:next.join("; "), followupDate:extractDate(text), muster:GIVEN("muster|musterset|testset|testkit").test(text), angebot:GIVEN("angebot").test(text) }; }
 
 function setupDictation(){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -1636,21 +1647,23 @@ function setupDictation(){
   });
 }
 function runStructure(){ const ta=$("#v_out"); const s=structureReport(ta.value); if(!s){ toast("Erst Text diktieren/tippen"); return; }
+  const lost=($("#v_topic").value&&s.topic)||($("#v_next").value&&s.nextStep);
   if(s.topic&&!$("#v_topic").value) $("#v_topic").value=s.topic;
   if(s.nextStep&&!$("#v_next").value) $("#v_next").value=s.nextStep;
   if(s.followupDate&&!$("#v_fu").value) $("#v_fu").value=s.followupDate;
   if(s.muster) setCheck("chkMuster",true);
   if(s.angebot) setCheck("chkAngebot",true);
-  if(s.outcome) ta.value=s.outcome;
+  if(s.outcome&&!lost) ta.value=s.outcome;
   toast("Zu Protokoll strukturiert ✓"); }
 function setCheck(id,on){ const el=$("#"+id); if(!el)return; if(on){ el.classList.add("on"); el.dataset.on="1"; const w=$("#nachfassWrap"); if(w)w.style.display="block"; } }
 
 /* ===== v4 Helfer ===== */
 function shift(dateStr,n){ const d=new Date(dateStr); d.setDate(d.getDate()+n); return d.toLocaleDateString("sv-SE"); }
-function visitsInRange(a,b){ return DB.visits.filter(v=>v.date&&v.date>=a&&v.date<b).length; }
+const isBesuch=v=>!v.kind||v.kind==="Besuch";
+function visitsInRange(a,b){ return DB.visits.filter(v=>isBesuch(v)&&v.date&&v.date>=a&&v.date<b).length; }
 function isoWeek(d){ const date=new Date(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())); const day=(date.getUTCDay()+6)%7; date.setUTCDate(date.getUTCDate()-day+3); const ft=new Date(Date.UTC(date.getUTCFullYear(),0,4)); const week=1+Math.round(((date-ft)/864e5-3+((ft.getUTCDay()+6)%7))/7); return {year:date.getUTCFullYear(),week}; }
 function weekKey(d){ const w=isoWeek(d); return w.year+"-W"+String(w.week).padStart(2,"0"); }
-function weekBars(){ const weeks=[]; const base=new Date(mondayOf(todayStr())); for(let i=7;i>=0;i--){ const d=new Date(base); d.setDate(d.getDate()-i*7); weeks.push({mon:d.toLocaleDateString("sv-SE"),label:d.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"}),v:0}); } DB.visits.forEach(v=>{ if(!v.date)return; const m=mondayOf(v.date); const w=weeks.find(x=>x.mon===m); if(w)w.v++; }); return weeks; }
+function weekBars(){ const weeks=[]; const base=new Date(mondayOf(todayStr())); for(let i=7;i>=0;i--){ const d=new Date(base); d.setDate(d.getDate()-i*7); weeks.push({mon:d.toLocaleDateString("sv-SE"),label:d.toLocaleDateString("de-DE",{day:"2-digit",month:"2-digit"}),v:0}); } DB.visits.forEach(v=>{ if(!v.date||!isBesuch(v))return; const m=mondayOf(v.date); const w=weeks.find(x=>x.mon===m); if(w)w.v++; }); return weeks; }
 function vbarsHTML(weeks){ const mx=Math.max(1,...weeks.map(w=>w.v)); return `<div class="vbars">`+weeks.map(w=>`<div class="vbar"><div class="bv">${w.v||""}</div><div class="bar" style="height:${Math.round(w.v/mx*100)}%"></div><div class="bl">${w.label}</div></div>`).join("")+`</div>`; }
 function metrics(){ const t=todayStr(); const monTW=mondayOf(t);
   const goal=DB.meta.weeklyGoal||15; const vw=visitsInRange(monTW,shift(monTW,7)); const vlw=visitsInRange(shift(monTW,-7),monTW);
@@ -1677,16 +1690,20 @@ function toggleTheme(){ const dark=document.documentElement.getAttribute("data-t
 /* ===== Menü ===== */
 function openMenu(){
   const oc=DB.complaints.filter(c=>c.status!=="geloest").length; const pref=DB.meta.theme||"auto";
-  const ic={suche:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/>',karte:'<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/>',dashboard:'<path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/>',praesentation:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',wochenrueckblick:'<path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/>',reklamationen:'<path d="M10.3 3.9l-8 13.9A2 2 0 004 21h16a2 2 0 001.7-3.2l-8-13.9a2 2 0 00-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',textbausteine:'<path d="M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2z"/><path d="M22 6l-10 7L2 6"/>',anleitungen:'<path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/>',wissen:'<path d="M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/><path d="M9 21h6M10 17v4M14 17v4"/>',importhistorie:'<path d="M12 3v12M8 11l4 4 4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>',daten:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0018 0V5M3 12a9 3 0 0018 0"/>',betreuung:'<path d="M12 21s-7-4.6-7-10a4 4 0 017-2.6A4 4 0 0119 11c0 5.4-7 10-7 10z"/>',ziele:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.6" fill="currentColor"/>',fahrtenbuch:'<path d="M5 17h14M6 17l-1-5 2-5h10l2 5-1 5M7 17v2M17 17v2"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/>',praeanalytik:'<path d="M9 2h6M10 2v6l-4 9a2 2 0 001.8 3h8.4a2 2 0 001.8-3l-4-9V2"/>'};
+  const ic={tour:'<circle cx="6" cy="19" r="2.5"/><circle cx="18" cy="5" r="2.5"/><path d="M8.5 19H15a3.5 3.5 0 000-7H9a3.5 3.5 0 010-7h6.5"/>',wochenbericht:'<path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/>',scout:'<circle cx="12" cy="12" r="9"/><path d="M12 12l5-5M12 3v3M21 12h-3"/><circle cx="12" cy="12" r="2"/>',einarbeitung:'<path d="M4 21V4M4 4h13l-2 4 2 4H4"/>',suche:'<circle cx="11" cy="11" r="7"/><path d="M21 21l-4-4"/>',karte:'<path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0118 0z"/><circle cx="12" cy="10" r="3"/>',dashboard:'<path d="M3 3h7v7H3zM14 3h7v4h-7zM14 10h7v11h-7zM3 13h7v8H3z"/>',praesentation:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/>',wochenrueckblick:'<path d="M3 3v18h18"/><path d="M18 17V9M13 17V5M8 17v-3"/>',reklamationen:'<path d="M10.3 3.9l-8 13.9A2 2 0 004 21h16a2 2 0 001.7-3.2l-8-13.9a2 2 0 00-3.4 0z"/><path d="M12 9v4M12 17h.01"/>',textbausteine:'<path d="M4 4h16a2 2 0 012 2v12a2 2 0 01-2 2H4a2 2 0 01-2-2V6a2 2 0 012-2z"/><path d="M22 6l-10 7L2 6"/>',anleitungen:'<path d="M2 3h6a4 4 0 014 4v14a3 3 0 00-3-3H2z"/><path d="M22 3h-6a4 4 0 00-4 4v14a3 3 0 013-3h7z"/>',wissen:'<path d="M12 2a7 7 0 00-4 12.7V17h8v-2.3A7 7 0 0012 2z"/><path d="M9 21h6M10 17v4M14 17v4"/>',importhistorie:'<path d="M12 3v12M8 11l4 4 4-4"/><path d="M4 17v2a2 2 0 002 2h12a2 2 0 002-2v-2"/>',daten:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0018 0V5M3 12a9 3 0 0018 0"/>',betreuung:'<path d="M12 21s-7-4.6-7-10a4 4 0 017-2.6A4 4 0 0119 11c0 5.4-7 10-7 10z"/>',ziele:'<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><circle cx="12" cy="12" r="0.6" fill="currentColor"/>',fahrtenbuch:'<path d="M5 17h14M6 17l-1-5 2-5h10l2 5-1 5M7 17v2M17 17v2"/><circle cx="8" cy="14" r="1"/><circle cx="16" cy="14" r="1"/>',praeanalytik:'<path d="M9 2h6M10 2v6l-4 9a2 2 0 001.8 3h8.4a2 2 0 001.8-3l-4-9V2"/>'};
   const item=(k,title,sub,badge)=>`<div class="menu-item" data-menu="${k}"><div class="menu-ic"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ic[k]}</svg></div><div style="flex:1"><div class="mt">${title}${badge?` <span class="badge b-red" style="margin-left:4px">${badge}</span>`:""}</div><div class="ms">${sub}</div></div><span class="arr">›</span></div>`;
   openSheet(`<h2>Menü</h2>
     ${item("suche","Globale Suche","Kunden, Besuche, Aufgaben, Reklamationen")}
     ${item("dashboard","Dashboard","Alle Kennzahlen auf einen Blick")}
+    ${item("tour","Tagestour","Stopps, Sprechzeiten, Zielpraxen in der Nähe")}
+    ${item("scout","Akquise-Agent","Findet neue Praxen im Gebiet",scoutNew()||"")}
+    ${item("einarbeitung","Einarbeitung","90-Tage-Plan · Erstbesuch")}
     ${item("ziele","Ziele & Aktivität","Wochenziel, Streak, Monat")}
     ${item("betreuung","Betreuung fällig","Kunden außerhalb des Rhythmus")}
     ${item("fahrtenbuch","Fahrtenbuch","km für die Reisekosten")}
     ${item("karte","Karte","Kunden nach Landkreis · Navigation")}
     ${item("praesentation","Jour-fixe-Präsentation","Vollbild-Folien fürs Meeting")}
+    ${item("wochenbericht","Wochenbericht","PDF für die Führungskraft")}
     ${item("wochenrueckblick","Wochenrückblick","Deine Woche in Zahlen")}
     ${item("reklamationen","Reklamationen","Erfassen & nachverfolgen",oc||"")}
     ${item("textbausteine","Mail-Textbausteine","Vorlagen für Kundenmails")}
@@ -1846,12 +1863,13 @@ function useTemplate(cid){ const c=cust(cid); if(!DB.emailTemplates.length){ toa
   sheet.querySelectorAll("[data-usetpl]").forEach(el=>el.addEventListener("click",()=>fillTemplate(el.dataset.usetpl,cid)));
 }
 function fillTemplate(tid,cid){ const t=DB.emailTemplates.find(x=>x.id===tid); if(!t)return; const c=cust(cid);
-  const ap=(c&&c.contacts&&c.contacts[0]&&c.contacts[0].name)?c.contacts[0].name:"Damen und Herren";
+  const apc=((c&&c.contacts)||[]).find(k=>k.name&&k.name!=="Zentrale"); const ap=apc?apc.name:"Damen und Herren";
   const email=((c&&c.contacts)||[]).map(k=>k.email).filter(Boolean)[0]||"";
-  const rep=s=>(s||"").replace(/\{Praxis\}/g,c?c.name:"").replace(/\{Ansprechpartner\}/g,ap).replace(/\{Absender\}/g,DB.meta.owner||"");
+  const rep=s=>(apc?(s||""):(s||"").replace(/Sehr geehrte\/r \{Ansprechpartner\}/g,"Sehr geehrte Damen und Herren")).replace(/\{Praxis\}/g,()=>c?c.name:"").replace(/\{Ansprechpartner\}/g,()=>ap).replace(/\{Absender\}/g,()=>DB.meta.owner||"");
   const subject=rep(t.subject),body=rep(t.body);
   const mailto=`mailto:${encodeURIComponent(email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
-  openSheet(`<h2>${esc(t.title)}</h2><div class="field"><label>An</label><input id="ml_to" value="${esc(email)}" placeholder="E-Mail-Adresse"></div><div class="field"><label>Betreff</label><input id="ml_sub" value="${esc(subject)}"></div><div class="field"><label>Text</label><textarea id="ml_body" style="min-height:190px">${esc(body)}</textarea></div><div class="btn-row"><a class="btn" href="${mailto}" target="_blank" rel="noopener">In Mail öffnen</a><button class="btn ghost" id="ml_copy">Text kopieren</button></div>`);
+  openSheet(`<h2>${esc(t.title)}</h2><div class="field"><label>An</label><input id="ml_to" value="${esc(email)}" placeholder="E-Mail-Adresse"></div><div class="field"><label>Betreff</label><input id="ml_sub" value="${esc(subject)}"></div><div class="field"><label>Text</label><textarea id="ml_body" style="min-height:190px">${esc(body)}</textarea></div><div class="btn-row"><a class="btn" id="ml_open" href="${mailto}">In Mail öffnen</a><button class="btn ghost" id="ml_copy">Text kopieren</button></div>`);
+  ["ml_to","ml_sub","ml_body"].forEach(i=>$("#"+i).addEventListener("input",()=>{ $("#ml_open").href=`mailto:${encodeURIComponent($("#ml_to").value.trim())}?subject=${encodeURIComponent($("#ml_sub").value)}&body=${encodeURIComponent($("#ml_body").value.replace(/\n/g,"\r\n"))}`; }));
   $("#ml_copy").onclick=()=>{ const txt=$("#ml_body").value; if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(txt).then(()=>toast("Kopiert"),()=>toast("Bitte manuell kopieren")); else toast("Bitte manuell kopieren"); };
 }
 
@@ -1937,7 +1955,7 @@ function initKarteMap(){ const forceOff=state.mapMode==="offline"; if(forceOff||
     const m=L.marker([c.lat,c.lng],{icon:markerIcon(color)}).addTo(karteMap);
     m.bindPopup(`<b>${esc(c.name)}</b>${adr?"<br>"+esc(adr):""}<br><a href="${appleMaps(c.name,adr)}" target="_blank" rel="noopener">Karte</a> \u00b7 <a href="${appleRoute(adr||c.name)}" target="_blank" rel="noopener">Route</a> \u00b7 <a href="#" data-pop="${c.id}">Details</a>`);
     markers.push(m); });
-  if(markers.length){ try{ karteMap.fitBounds(L.featureGroup(markers).getBounds().pad(0.25)); }catch(e){} }
+  if(markers.length){ try{ karteMap.fitBounds(L.featureGroup(markers).getBounds().pad(0.25),{animate:false}); }catch(e){} }
   karteMap.on("popupopen",ev=>{ const node=ev.popup.getElement&&ev.popup.getElement(); if(!node)return; const d=node.querySelector("[data-pop]"); if(d)d.addEventListener("click",e=>{ e.preventDefault(); state.customerId=d.dataset.pop; state.view="kundeDetail"; render(); window.scrollTo(0,0); }); });
   setTimeout(()=>{ try{ karteMap.invalidateSize(); }catch(e){} },150);
 }
@@ -1960,7 +1978,7 @@ function renderKarte(){ if(state.karteSearch===undefined)state.karteSearch="";
 function _hav(a,b){ const R=6371,dLat=(b.lat-a.lat)*Math.PI/180,dLng=(b.lng-a.lng)*Math.PI/180,la1=a.lat*Math.PI/180,la2=b.lat*Math.PI/180; const x=Math.sin(dLat/2)**2+Math.cos(la1)*Math.cos(la2)*Math.sin(dLng/2)**2; return 2*R*Math.asin(Math.sqrt(x)); }
 function _nnOrder(pts,start){ const rem=pts.slice(); const out=[]; let cur=start; while(rem.length){ let bi=0,bd=Infinity; for(let i=0;i<rem.length;i++){ const d=_hav(cur,rem[i]); if(d<bd){bd=d;bi=i;} } const n=rem.splice(bi,1)[0]; n._leg=(cur===start&&!start._real)?null:bd; out.push(n); cur=n; } return out; }
 function routeCandidates(){ const due=careDue().filter(c=>typeof c.lat==="number"&&typeof c.lng==="number"); return due; }
-function appleMultiRoute(order,start){ const pts=order.map(c=>c.lat+","+c.lng); const daddr=pts.join("+to:"); const saddr=start&&start._real?("&saddr="+start.lat+","+start.lng):""; return "https://maps.apple.com/?daddr="+encodeURIComponent(daddr).replace(/%2Bto%3A/g,"+to:")+saddr+"&dirflg=d"; }
+function appleMultiRoute(order,start){ if(!MAPS_OLD){ const p=order.map(c=>c.lat+","+c.lng); return "https://maps.apple.com/directions?"+(start&&start._real?"source="+start.lat+","+start.lng+"&":"")+p.slice(0,-1).map(x=>"waypoint="+x+"&").join("")+"destination="+p[p.length-1]+"&mode=driving"; } const pts=order.map(c=>c.lat+","+c.lng); const daddr=pts.join("+to:"); const saddr=start&&start._real?("&saddr="+start.lat+","+start.lng):""; return "https://maps.apple.com/?daddr="+encodeURIComponent(daddr).replace(/%2Bto%3A/g,"+to:")+saddr+"&dirflg=d"; }
 function renderRoutePanel(){ const el=$("#routePanel"); if(!el)return; const cands=routeCandidates();
   if(!cands.length){ el.innerHTML=`<div class="card"><div class="muted" style="padding:14px">Aktuell keine betreuungsf\u00e4lligen Kunden mit Standort. Sobald Kunden f\u00e4llig und verortet sind, wird hier eine optimierte Tagesroute vorgeschlagen.</div></div>`; return; }
   const build=(start)=>{ const order=_nnOrder(cands,start); let total=0; order.forEach(c=>{ if(c._leg)total+=c._leg; }); state._routeKm=Math.round(total);
@@ -2127,7 +2145,7 @@ async function readZip(blob){ const buf=new Uint8Array(await blob.arrayBuffer())
 async function importFullBackup(file){ toast("Lese Voll-Backup \u2026"); let items; try{ items=await readZip(file); }catch(e){ toast("ZIP nicht lesbar"); return; }
   const jsonEntry=items.find(x=>x.name==="AD-Cockpit_Backup.json"); if(!jsonEntry){ toast("Kein Backup im ZIP gefunden"); return; }
   let d; try{ d=JSON.parse(new TextDecoder().decode(jsonEntry.bytes)); if(!d.meta||!Array.isArray(d.customers))throw 0; }catch(e){ toast("Backup-Daten defekt"); return; }
-  const fileMap={}; items.forEach(x=>{ const m=x.name.match(/\/(\w+)__/); if(m)fileMap[m[1]]=x.bytes; });
+  const fileMap={}; items.forEach(x=>{ const m=x.name.match(/\/([a-z0-9]+)__[^\/]*$/i); if(m)fileMap[m[1]]=x.bytes; });
   const info=d.meta.updatedAt?` (Stand: ${new Date(d.meta.updatedAt).toLocaleString("de-DE")})`:"";
   confirmSheet(`Voll-Backup importieren?${info} Ersetzt ALLE Daten UND Dokumente dieses Geraets.`,async()=>{ snapshot(); DB=d;
     if(!DB.meta.cadence)DB.meta.cadence={...DEFAULT_CADENCE}; if(DB.meta.weeklyGoal==null)DB.meta.weeklyGoal=15; if(!DB.meta.theme)DB.meta.theme="auto"; if(!DB.knowledge)DB.knowledge={portfolio:"",nutzen:"",objections:[]}; if(!DB.emailTemplates)DB.emailTemplates=DEFAULT_TEMPLATES(); if(!DB.guides)DB.guides=DEFAULT_GUIDES(); if(!DB.complaints)DB.complaints=[]; if(!DB.importHistory)DB.importHistory=[]; if(!DB.weeklyNotes)DB.weeklyNotes={}; if(!DB.preanalytics)DB.preanalytics=[]; if(!DB.trips)DB.trips=[]; if(!DB.attachments)DB.attachments=[];
@@ -2185,8 +2203,8 @@ function tripForm(id,preset){ const t=id?(DB.trips||[]).find(x=>x.id===id):null;
 }
 function exportTripsCSV(){ const trips=(DB.trips||[]).slice().sort((a,b)=>(a.date||"").localeCompare(b.date||"")); if(!trips.length){ toast("Keine Fahrten"); return; }
   const esc2=v=>{ v=(v==null?"":String(v)); return /[;"\n]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v; };
-  let rows=["Datum;Von;Nach;km;Zweck;Kunde"]; trips.forEach(t=>{ const c=t.customerId?cust(t.customerId):null; rows.push([t.date||"",t.from||"",t.to||"",(parseFloat(t.km)||0).toFixed(0),t.purpose||"",c?c.name:""].map(esc2).join(";")); });
-  rows.push(";;;"+tripKm().toFixed(0)+";Gesamt;");
+  let rows=["Datum;Von;Nach;km;Zweck;Kunde"]; trips.forEach(t=>{ const c=t.customerId?cust(t.customerId):null; rows.push([t.date||"",t.from||"",t.to||"",(parseFloat(t.km)||0).toFixed(2).replace(".",","),t.purpose||"",c?c.name:""].map(esc2).join(";")); });
+  rows.push(";;;"+tripKm().toFixed(2).replace(".",",")+";Gesamt;");
   const blob=new Blob(["\ufeff"+rows.join("\r\n")],{type:"text/csv"}); const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download="AD-Cockpit_Fahrtenbuch_"+todayStr()+".csv"; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),2000); toast("Fahrtenbuch exportiert"); }
 
 function renderBetreuung(){ const due=careDue().slice().sort((a,b)=>(careOverdue(b)||0)-(careOverdue(a)||0));
@@ -2202,6 +2220,294 @@ function renderBetreuung(){ const due=careDue().slice().sort((a,b)=>(careOverdue
   html+=`</div></div>`; app.innerHTML=html; bindRows();
   const ca=$("#careAll"); if(ca)ca.onclick=()=>{ const n=makeCareWV(ohneWV.map(c=>c.id)); toast(n+" Wiedervorlage(n) angelegt"); renderBetreuung(); refreshDock&&refreshDock(); };
   app.querySelectorAll("[data-carewv]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); const n=makeCareWV([b.dataset.carewv]); toast(n?"Wiedervorlage angelegt":"Läuft bereits"); renderBetreuung(); refreshDock&&refreshDock(); }));
+}
+
+/* ===== OFFLINE-SPEICHER ===== */
+async function swInfo(){ const el=$("#swInfo"); if(!el)return; let ok=false; try{ ok=!!(window.caches&&await (await caches.open("adc-v1")).match("./")); }catch(e){} el.innerHTML=ok?"<b>Bereit.</b> Die App startet auch ohne Netz. Karte und Akquise-Agent brauchen Internet.":"Noch nicht bereit. Öffne die App einmal mit Internet und lade sie danach neu."; }
+try{ if("serviceWorker" in navigator&&/^https?:$/.test(location.protocol))navigator.serviceWorker.register("sw.js").catch(()=>{}); }catch(e){}
+
+/* ===== SPRECHZEITEN ===== */
+const OH_D=["Su","Mo","Tu","We","Th","Fr","Sa"], OH_DE={Su:"So",Mo:"Mo",Tu:"Di",We:"Mi",Th:"Do",Fr:"Fr",Sa:"Sa"};
+function ohText(x){ return (x||"").replace(/"/g,"").replace(/\b(Su|Tu|We|Th)\b/g,m=>OH_DE[m]).replace(/,\s*PH\b/g,"").replace(/;?\s*\bPH\s+off\b/g,"").replace(/\bPH\b/g,"Feiertag").replace(/\boff\b/g,"geschlossen").trim(); }
+const hm=m=>String(Math.floor(m/60)).padStart(2,"0")+":"+String(Math.round(m)%60).padStart(2,"0");
+/* Liefert Zeitblöcke in Minuten, [] = geschlossen, null = unbekannt */
+function ohDay(txt,date){ if(!txt)return null; const x=txt.replace(/\bSo\b/g,"Su").replace(/\bDi\b/g,"Tu").replace(/\bMi\b/g,"We").replace(/\bDo\b/g,"Th").replace(/geschlossen|zu\b/gi,"off").replace(/[–—]/g,"-").replace(/\bUhr\b/gi,"").replace(/"[^"]*"/g,""); const wd=new Date(date+"T12:00").getDay(); let res=null,known=false;
+  const tm="\\d{1,2}(?:[:.]\\d{2})?\\s*-\\s*\\d{1,2}(?:[:.]\\d{2})?"; const re=new RegExp("((?:(?:Mo|Tu|We|Th|Fr|Sa|Su|PH)(?:\\s*-\\s*(?:Mo|Tu|We|Th|Fr|Sa|Su))?\\s*,?\\s*)+)\\s*:?\\s*(off|"+tm+"(?:\\s*,\\s*"+tm+")*)","g");
+  x.split(";").forEach(part=>{ let m,over=true; re.lastIndex=0; while((m=re.exec(part))){ known=true; const days=new Set(); m[1].split(",").forEach(d=>{ const p=d.trim().split(/\s*-\s*/); const a=OH_D.indexOf(p[0]); if(a<0)return; const b=p[1]?OH_D.indexOf(p[1]):a; for(let i=a,g=0;g<7;i=(i+1)%7,g++){ days.add(i); if(i===b)break; } });
+      if(!days.has(wd))continue; if(m[2]==="off"){ res=[]; over=false; continue; } const bl=m[2].split(",").map(r=>r.trim().split(/\s*-\s*/).map(h=>{ const q=h.split(/[:.]/); return +q[0]*60+(+q[1]||0); })).filter(r=>r[1]>r[0]); if(!res||(over&&(!res.length||res.some(o=>bl.some(n=>n[0]<o[1]&&o[0]<n[1])))))res=bl; else res=res.concat(bl); over=false; } });
+  if(!known)return null; return (res||[]).sort((a,b)=>a[0]-b[0]); }
+function bestVisit(c,date){ const own=(c.besuchszeit||"").match(/(\d{1,2})(?:[:.](\d{2}))?\s*[-–]\s*(\d{1,2})(?:[:.](\d{2}))?/); const o=ohDay(c.sprechzeiten,date); if(o&&!o.length)return {closed:true,txt:"geschlossen"};
+  if(own){ const a=+own[1]*60+(+own[2]||0),b=+own[3]*60+(+own[4]||0); if(b>a)return {a,b,txt:hm(a)+"–"+hm(b)}; } if(!o)return null; const v=o.find(x=>x[1]<=14*60)||o[0]; const a=Math.max(v[0],v[1]-45); return {a,b:v[1],txt:hm(a)+"–"+hm(v[1])+" (Vorschlag)"}; }
+
+/* ===== TAGESTOUR ===== */
+let tourRad=3;
+const hasPos=c=>typeof c.lat==="number"&&typeof c.lng==="number"&&!isNaN(c.lat)&&!isNaN(c.lng);
+function tourSeed(date){ const ids=[]; DB.tasks.filter(t=>!t.done&&t.customerId&&t.dueDate&&(t.dueDate===date||(date===todayStr()&&t.dueDate<date))).sort((a,b)=>taskTimeKey(a).localeCompare(taskTimeKey(b))).forEach(t=>{ if(cust(t.customerId)&&!ids.includes(t.customerId))ids.push(t.customerId); }); return ids; }
+function tour(){ let t=DB.tour; if(!t||t.date<todayStr()){ const p=t||{}; const d=todayStr(); t=DB.tour={date:d,stops:tourSeed(d),start:p.start||"09:00",dur:p.dur||25,from:null}; } if(!t.skip)t.skip=[]; t.stops=t.stops.filter(id=>cust(id)); tourSeed(t.date).forEach(id=>{ if(!t.stops.includes(id)&&!t.skip.includes(id))t.stops.push(id); }); return t; }
+const tourDone=(id,date)=>DB.visits.some(v=>v.customerId===id&&v.date===date);
+const tourKm=(a,b)=>_hav(a,b)*1.3, tourMin=km=>km/35*60+5;
+function tourFix(cid,date){ const t=DB.tasks.filter(x=>!x.done&&x.customerId===cid&&x.dueDate===date&&x.dueTime).sort((a,b)=>a.dueTime.localeCompare(b.dueTime))[0]; if(!t)return null; const p=t.dueTime.split(":"); return +p[0]*60+ +p[1]; }
+function tourPlan(){ const t=tour(); const sp=t.start.split(":"); let now=+sp[0]*60+ +sp[1], pos=t.from, km=0; const rest=t.stops.filter(id=>!tourDone(id,t.date)).map(cust).filter(hasPos).map(c=>({c,fix:tourFix(c.id,t.date),oh:ohDay(c.sprechzeiten,t.date),best:bestVisit(c,t.date)})); const out=[];
+  while(rest.length){ const fx=rest.filter(r=>r.fix!=null).sort((a,b)=>a.fix-b.fix)[0]; const ev=r=>{ const k=pos?tourKm(pos,r.c):0, tr=pos?tourMin(k):0; let ar=now+tr, wait=0, pen=0; if(r.fix!=null){ wait=Math.max(0,r.fix-ar); } else if(r.oh){ const b=r.oh.find(x=>ar<x[1]-5); if(!b)pen=600; else wait=Math.max(0,b[0]-ar); if(r.best&&!r.best.closed&&(ar+wait<r.best.a||ar+wait>r.best.b))pen+=8; } return {r,k,ar:ar+wait,wait,cost:tr+wait+pen,closed:pen>=600}; };
+    let L=rest.map(ev); if(fx){ const F=L.find(x=>x.r===fx); const ok=L.filter(x=>x.r.fix==null&&!x.closed&&x.ar+t.dur+tourMin(tourKm(x.r.c,fx.c))<=fx.fix); L=ok.length?ok:[F]; }
+    L.sort((a,b)=>a.cost-b.cost); const n=L[0]; rest.splice(rest.indexOf(n.r),1); km+=n.k; out.push({c:n.r.c,k:n.k,ar:n.ar,wait:n.wait,closed:n.closed,fix:n.r.fix,late:n.r.fix!=null&&n.ar>n.r.fix+2,best:n.r.best,oh:n.r.oh}); now=n.ar+t.dur; pos=n.r.c; }
+  return {list:out,km,end:now}; }
+function tourNear(){ const t=tour(); const ref=t.stops.map(cust).filter(hasPos); if(t.from)ref.push(t.from); if(!ref.length)return[]; const d=p=>Math.min(...ref.map(r=>_hav(r,p))); const L=[];
+  DB.customers.forEach(c=>{ if((c.status==="ziel"||c.status==="interessent")&&hasPos(c)&&!t.stops.includes(c.id))L.push({id:c.id,name:c.name,s:STATUS[c.status].l+(c.fachrichtung?" · "+c.fachrichtung:""),w:c.prio==="hoch"?3:c.prio==="niedrig"?1:2,d:d(c),oh:ohDay(c.sprechzeiten,t.date)}); });
+  scoutOpen().forEach(h=>{ if(hasPos(h))L.push({id:h.id,hit:true,name:h.name,s:"Neu vom Agenten"+(h.fach?" · "+h.fach:""),w:h.w,d:d(h),oh:ohDay(h.oh,t.date)}); });
+  return L.filter(x=>x.d<=tourRad&&!(x.oh&&!x.oh.length)).sort((a,b)=>b.w-a.w||a.d-b.d); }
+function tourHeuteCard(){ const n=(DB.tour&&DB.tour.date===todayStr()?tour().stops.filter(id=>!tourDone(id,todayStr())):tourSeed(todayStr())).length; if(!DB.customers.length&&!scoutOpen().length)return""; return `<div class="card" style="margin-bottom:16px"><div class="row" data-goto="tour"><div class="body"><div class="t">Tagestour</div><div class="s">${n?n+(n===1?" Stopp":" Stopps")+" für heute":"Noch keine Stopps für heute"}</div></div><span class="badge b-ziel">Planen</span></div></div>`; }
+function renderTour(){ const t=tour(), P=tourPlan(), noPos=t.stops.map(cust).filter(c=>!hasPos(c)), near=tourNear(), done=t.stops.filter(id=>tourDone(id,t.date)).map(cust);
+  let html=`<div class="view"><button class="back" data-goto="heute"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Start</button><div class="greet" style="margin-bottom:14px"><h1>Tagestour</h1><p>${fmtDateLong(t.date)}${P.list.length?` · ca. ${Math.round(P.km)} km · fertig gegen ${hm(P.end)}`:""}</p></div>
+   <div class="field-row"><div class="field" style="flex:1.5;min-width:0"><label>Tag</label><input type="date" id="tDate" min="${todayStr()}" value="${t.date}"></div><div class="field" style="min-width:0"><label>Start</label><input type="time" id="tStart" value="${t.start}"></div><div class="field" style="min-width:0"><label>Min./Besuch</label><input type="number" id="tDur" min="5" max="120" value="${t.dur}"></div></div>
+   <div class="btn-row" style="margin-bottom:16px"><button class="btn sm ghost" id="tAdd">Kunde hinzufügen</button><button class="btn sm ghost" id="tPos">${t.from?"Start: mein Standort ✕":"Ab meinem Standort"}</button></div>`;
+  if(P.list.length){ html+=`<div class="card">`; P.list.forEach((x,i)=>{ const warn=x.closed?"Dann keine Sprechzeit":x.late?"Termin um "+hm(x.fix)+" wird knapp":""; const inf=[x.k?"+"+x.k.toFixed(1).replace(".",",")+" km":"",x.fix!=null?"fester Termin":x.oh?"Sprechzeit "+x.oh.map(o=>hm(o[0])+"–"+hm(o[1])).join(", "):"Sprechzeit unbekannt",x.wait>=10?Math.round(x.wait)+" Min. Puffer":""].filter(Boolean).join(" · ");
+      html+=`<div class="row" style="align-items:flex-start"><div class="num" style="font-weight:750;width:46px;flex:none;padding-top:1px">${hm(x.ar)}</div><div class="body" data-prep="${x.c.id}"><div class="t" style="white-space:normal">${esc(x.c.name)}</div><div class="s" style="white-space:normal">${inf}</div>${warn?`<div style="font-size:12.5px;color:var(--coral);font-weight:650">${warn}</div>`:""}<div style="font-size:12.5px;color:var(--teal-d);font-weight:650;margin-top:2px">Vorbereiten ›</div></div><button class="link-btn" data-tdel="${x.c.id}" aria-label="Stopp entfernen: ${esc(x.c.name)}" style="color:var(--coral);padding:2px 6px">✕</button></div>`; });
+    html+=`</div><div class="btn-row" style="margin-top:12px"><a class="btn" href="${appleMultiRoute(P.list.map(x=>x.c),t.from?{...t.from,_real:true}:null)}" target="_blank" rel="noopener">Route öffnen</a>${P.km>=1?`<button class="btn ghost" id="tTrip">Als Fahrt eintragen</button>`:""}</div>`; }
+  else html+=emptyBox("user","Noch keine Stopps","Füge einen Kunden hinzu oder starte ab deinem Standort. Dann erscheinen Zielpraxen in der Nähe.");
+  if(done.length)html+=`<div class="info" style="margin-top:14px">Heute schon erledigt: ${done.map(c=>esc(c.name)).join(", ")}</div>`;
+  if(noPos.length)html+=`<div class="warn" style="margin-top:14px">Ohne Standort, deshalb nicht in der Route: ${noPos.map(c=>esc(c.name)).join(", ")}. <button class="link-btn" id="tGeo" style="padding:0;text-decoration:underline">Standort suchen</button></div>`;
+  if(P.list.length||t.from){ html+=`<div class="sec" style="margin-top:22px"><div class="sec-head"><span class="sd" style="background:var(--teal)"></span><h2>Zielpraxen in der Nähe</h2><span class="count">${near.length}</span></div><div class="chips">${[1,3,5,10].map(r=>`<button class="chip ${tourRad===r?"on":""}" data-trad="${r}">${r} km</button>`).join("")}</div>`;
+    html+=near.length?`<div class="card">${near.slice(0,12).map(x=>`<div class="row"><div class="body"><div class="t" style="white-space:normal">${esc(x.name)}</div><div class="s" style="white-space:normal">${esc(x.s)} · ${x.d.toFixed(1).replace(".",",")} km${x.oh?" · "+x.oh.map(o=>hm(o[0])+"–"+hm(o[1])).join(", "):""}</div></div><button class="btn sm ghost" data-tnear="${x.id}" data-hit="${x.hit?1:""}">Einplanen</button></div>`).join("")}</div>`:`<p class="muted">Nichts gefunden. Größeren Umkreis wählen${scout().hits.length?"":" oder zuerst den Akquise-Agenten suchen lassen"}.</p>`; html+=`</div>`; }
+  html+=`<p class="muted" style="font-size:12px;margin-top:16px">Zeiten sind geschätzt (Luftlinie mit Zuschlag, ohne Verkehr). Feiertage und Urlaub der Praxen sind nicht berücksichtigt.</p></div>`;
+  app.innerHTML=html; bindRows();
+  const up=()=>{ save(); renderTour(); };
+  $("#tDate").onchange=e=>{ const v=e.target.value; if(!v||v<todayStr())return; t.date=v; t.skip=[]; t.stops=tourSeed(v); up(); }; $("#tStart").onchange=e=>{ if(e.target.value){ t.start=e.target.value; up(); } }; $("#tDur").onchange=e=>{ const n=parseInt(e.target.value,10); if(n>=5&&n<=120){ t.dur=n; } up(); };
+  $("#tPos").onclick=()=>{ if(t.from){ t.from=null; up(); return; } if(!navigator.geolocation){ toast("Standort nicht verfügbar"); return; } toast("Suche Standort …"); navigator.geolocation.getCurrentPosition(p=>{ tour().from={lat:p.coords.latitude,lng:p.coords.longitude}; save(); if(state.view==="tour")renderTour(); },()=>toast("Standort nicht freigegeben"),{timeout:8000,maximumAge:300000}); };
+  $("#tAdd").onclick=()=>{ const l=DB.customers.filter(c=>!t.stops.includes(c.id)&&c.status!=="inaktiv").sort((a,b)=>a.name.localeCompare(b.name)); if(!l.length){ toast("Keine weiteren Kunden vorhanden"); return; } openSheet(`<h2>Stopp hinzufügen</h2><div class="field"><label>Kunde</label><select id="ta_c">${l.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join("")}</select></div><button class="btn wide" id="ta_s">Einplanen</button>`); $("#ta_s").onclick=()=>{ t.stops.push($("#ta_c").value); closeSheet(); up(); }; };
+  const tr=$("#tTrip"); if(tr)tr.onclick=()=>tripForm(null,{km:Math.round(P.km),zweck:"Kundentour"});
+  const tg=$("#tGeo"); if(tg)tg.onclick=async()=>{ toast("Suche Standorte …"); let ok=0; for(const c of noPos){ if(await geocodeCustomer(c))ok++; await new Promise(r=>setTimeout(r,1200)); } toast(ok+" von "+noPos.length+" gefunden"); if(state.view==="tour")renderTour(); };
+  app.querySelectorAll("[data-tdel]").forEach(b=>b.addEventListener("click",()=>{ t.stops=t.stops.filter(x=>x!==b.dataset.tdel); t.skip.push(b.dataset.tdel); up(); }));
+  app.querySelectorAll("[data-trad]").forEach(b=>b.addEventListener("click",()=>{ tourRad=+b.dataset.trad; const y=window.scrollY; renderTour(); window.scrollTo(0,y); }));
+  app.querySelectorAll("[data-tnear]").forEach(b=>b.addEventListener("click",()=>{ snapshot(); let id=b.dataset.tnear; if(b.dataset.hit){ const h=scout().hits.find(x=>x.id===id); if(!h)return; id=scoutToCust(h,t.date); } t.stops.push(id); up(); toast(b.dataset.hit?"Als Zielkunde übernommen und eingeplant":"Eingeplant",{label:"Rückgängig",fn:undo}); })); }
+
+/* ===== BESUCHSVORBEREITUNG ===== */
+const PREP_Q={"Aktuelles Labor":"Mit welchem Labor arbeiten Sie heute, und seit wann?","Probenvolumen":"Wie viele Proben fallen pro Woche etwa an?","Abholung":"Passen die Abholzeiten zu Ihrem Ablauf?","Praxissoftware / Order-Entry":"Welche Praxissoftware nutzen Sie, und fordern Sie digital an?","Was läuft gut?":"Was soll auf jeden Fall so bleiben?","Was stört?":"Was kostet Sie im Laboralltag Zeit oder Nerven?","Wer entscheidet?":"Wer entscheidet bei Ihnen über das Labor?"};
+function openPrep(cid){ state.customerId=cid; state.view="vorbereitung"; render(); window.scrollTo(0,0); }
+function renderPrep(){ const c=cust(state.customerId); if(!c){ nav("kunden"); return; } const V=DB.visits.filter(v=>v.customerId===c.id).sort((a,b)=>(b.date||"").localeCompare(a.date||"")), lv=V[0]; const T=DB.tasks.filter(x=>x.customerId===c.id&&!x.done), R=DB.complaints.filter(x=>x.customerId===c.id&&x.status!=="geloest"), Pi=DB.pipeline.filter(p=>p.customerId===c.id&&p.stage!=="gewonnen"&&p.stage!=="verloren");
+  const pr=c.profil||{}, know=Object.keys(PREP_Q).filter(k=>pr[k]), ask=Object.keys(PREP_Q).filter(k=>!pr[k]); const k=DB.knowledge, date=DB.tour&&DB.tour.date>=todayStr()&&DB.tour.stops.includes(c.id)?DB.tour.date:todayStr(), bv=bestVisit(c,date), oh=ohDay(c.sprechzeiten,date); const adr=[c.strasse,c.plzOrt].filter(Boolean).join(", "), tel=(c.contacts||[]).find(x=>x.phone);
+  const words=((pr["Was stört?"]||"")+" "+V.slice(0,3).map(v=>(v.outcome||"")+" "+(v.topic||"")).join(" ")).toLowerCase().split(/[^a-zäöüß]+/).filter(w=>w.length>4); const obj=(k.objections||[]).map(o=>({o,n:words.filter(w=>(o.frage+" "+o.antwort).toLowerCase().includes(w)).length})).sort((a,b)=>b.n-a.n).slice(0,3).map(x=>x.o);
+  const blk=(h,b)=>`<div class="know-block"><h3>${h}</h3>${b}</div>`, li=a=>`<ul style="margin:0;padding-left:18px;line-height:1.55;font-size:14px">${a.map(x=>`<li>${x}</li>`).join("")}</ul>`;
+  let html=`<div class="view"><button class="back" data-open="${c.id}"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Kundenakte</button><div class="greet" style="margin-bottom:12px"><h1>${esc(c.name)}</h1><p>${esc([(STATUS[c.status]||STATUS.interessent).l,c.fachrichtung,adr].filter(Boolean).join(" · "))}</p></div>
+   <div class="btn-row" style="margin-bottom:14px">${V.length?`<button class="btn" data-add="visit" data-cid="${c.id}">Besuch erfassen</button>`:`<button class="btn" id="ppFirst">Erstbesuch erfassen</button>`}<a class="btn ghost" href="${appleRoute(adr||c.name)}" target="_blank" rel="noopener">Route</a>${tel?`<a class="btn ghost" href="tel:${esc(tel.phone)}">Anrufen</a>`:""}</div>`;
+  if(R.length)html+=`<div class="warn"><b>Offene Reklamation:</b> ${R.map(x=>esc(x.subject)).join(", ")}. Zuerst ansprechen.</div>`;
+  html+=blk("Mein Ziel für den Termin",`<textarea id="ppGoal" aria-label="Mein Ziel für den Termin" style="width:100%;min-height:64px;padding:12px;border:1.5px solid var(--line);border-radius:13px;background:var(--surface2)" placeholder="z. B. Termin mit der Praxisleitung vereinbaren">${esc(c.prepZiel||"")}</textarea>`);
+  html+=blk("Zeit und Personen",li([(date===todayStr()?"Heute":fmtDateLong(date))+": "+(oh?oh.length?oh.map(o=>hm(o[0])+"–"+hm(o[1])).join(", "):"geschlossen":"Sprechzeiten unbekannt"),...(bv&&!bv.closed?["Beste Besuchszeit: "+bv.txt]:[]),...(c.contacts||[]).map(x=>esc(x.name)+(x.role?" ("+esc(x.role)+")":""))]));
+  const op=[...T.map(x=>esc(x.title)+(x.dueDate?" · "+fmtDate(x.dueDate):"")),...Pi.map(p=>"Pipeline: "+esc((STAGES.find(s=>s.id===p.stage)||{}).label||"")+(p.nextStep?" · "+esc(p.nextStep):""))]; if(op.length)html+=blk("Offene Punkte",li(op));
+  html+=blk("Letztes Gespräch",lv?`<div class="muted" style="margin-bottom:6px">${fmtDate(lv.date)} · ${esc(lv.kind)}${lv.topic?" · "+esc(lv.topic):""}</div><div class="txt">${esc(lv.outcome||"Kein Bericht erfasst.")}</div>${lv.nextStep?`<div style="margin-top:8px;font-size:14px"><b>Zugesagt:</b> ${esc(lv.nextStep)}</div>`:""}`:`<div class="txt empty-t">Noch kein Kontakt.</div>`);
+  if(know.length)html+=blk("Das wissen wir",li(know.map(x=>"<b>"+esc(x.replace(/\?$/,""))+":</b> "+esc(pr[x])))); if(ask.length)html+=blk(know.length?"Noch herausfinden":"Gute Fragen",li(ask.map(x=>PREP_Q[x])));
+  html+=blk("Argumente",k.nutzen||obj.length?(k.nutzen?`<div class="txt">${esc(k.nutzen)}</div>`:"")+obj.map(o=>`<div class="qa"><div class="q">„${esc(o.frage)}“</div><div class="a">${esc(o.antwort)}</div></div>`).join(""):`<div class="txt empty-t">Noch leer. Trag Nutzenargumente und Einwände unter „Wissen“ ein, dann stehen sie hier.</div><button class="btn sm ghost" data-goto="wissen" style="margin-top:10px">Wissen öffnen</button>`);
+  if(c.notes)html+=blk("Notiz",`<div class="txt" style="overflow-wrap:anywhere">${esc(c.notes)}</div>`);
+  html+=`</div>`; app.innerHTML=html; bindRows(); $("#ppGoal").addEventListener("input",e=>{ c.prepZiel=e.target.value; save(); }); const f=$("#ppFirst"); if(f)f.onclick=()=>firstVisitForm(c.id); }
+
+/* ===== PDF (ohne Bibliothek) ===== */
+function pdfDoc(){ const M=50,W=595,H=842; let pages=[],cur=null,y=0; const cv=document.createElement("canvas").getContext("2d"); const X={"€":128,"‚":130,"„":132,"…":133,"‘":145,"’":146,"“":147,"”":148,"•":149,"–":150,"—":151,"™":153,"›":155,"‹":139}; const enc=t=>{ let o=""; for(const ch of String(t).normalize("NFC").replace(/[\t\r\n]+/g," ")){ const n=X[ch]||ch.codePointAt(0); const q=n<256&&(n>=32)?String.fromCharCode(n):"?"; o+=/[()\\]/.test(q)?"\\"+q:q; } return o; };
+  const wid=(t,s,b)=>{ cv.font=(b?"bold ":"")+"100px Helvetica, Arial, 'Liberation Sans', sans-serif"; return cv.measureText(t).width*s/100; }; const col=h=>[1,3,5].map(i=>(parseInt(h.substr(i,2),16)/255).toFixed(3)).join(" ");
+  const add=()=>{ cur=[]; pages.push(cur); y=H-M; }; const need=h=>{ if(y-h<M+16)add(); }; const at=(t,x,yy,s,b,c)=>cur.push(`BT /F${b?2:1} ${s} Tf ${col(c||"#1c2140")} rg ${x.toFixed(2)} ${yy.toFixed(2)} Td (${enc(t)}) Tj ET`); const rect=(x,yy,w,h,c)=>cur.push(`${col(c)} rg ${x} ${yy.toFixed(2)} ${w} ${h} re f`);
+  const wrap=(t,s,b,w)=>{ const out=[]; String(t).split("\n").forEach(par=>{ let l=""; par.split(/\s+/).forEach(wd=>{ while(wid(wd,s,b)>w){ let i=wd.length-1; while(i>1&&wid(wd.slice(0,i),s,b)>w)i--; if(l){ out.push(l); l=""; } out.push(wd.slice(0,i)); wd=wd.slice(i); } const n=l?l+" "+wd:wd; if(wid(n,s,b)>w&&l){ out.push(l); l=wd; } else l=n; }); out.push(l); }); return out; };
+  add(); const d={ text(t,o={}){ const s=o.size||10.5,x=M+(o.x||0); wrap(t,s,o.bold,W-M-x).forEach(l=>{ need(s*1.4); y-=s*1.4; at(l,x,y,s,o.bold,o.color); }); }, gap(n){ y-=n; }, head(t){ need(64); y-=30; at(t,M,y,13,true,"#0B8F85"); y-=6; rect(M,y,W-2*M,0.8,"#CFE9E6"); y-=4; }, bullet(t,sub){ need(sub?30:16); const y0=y; d.text(t,{x:12}); cur===pages[pages.length-1]&&at("•",M,y0<y?y0-14.7:y,10.5,false,"#0B8F85"); if(sub)d.text(sub,{x:12,size:9.5,color:"#5b6180"}); y-=3; },
+    tiles(a){ need(64); const w=(W-2*M-(a.length-1)*8)/a.length; y-=58; a.forEach((t,i)=>{ const x=M+i*(w+8); rect(x,y,w,50,"#EEF7F6"); at(String(t[0]),x+10,y+25,17,true); at(t[1],x+10,y+10,8.5,false,"#5b6180"); }); y-=4; },
+    blob(title){ const n=pages.length, ob=[]; ob[1]="<< /Type /Catalog /Pages 2 0 R /Lang (de-DE) >>"; ob[2]=`<< /Type /Pages /Count ${n} /Kids [${pages.map((_,i)=>(6+i*2)+" 0 R").join(" ")}] >>`; ob[3]="<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>"; ob[4]=ob[3].replace("/Helvetica","/Helvetica-Bold"); ob[5]=`<< /Title (${enc(title)}) /Producer (AD-Cockpit) >>`;
+      pages.forEach((p,i)=>{ cur=p; at(title,M,30,8,false,"#8a8fa8"); const pn=`Seite ${i+1} von ${n}`; at(pn,W-M-wid(pn,8),30,8,false,"#8a8fa8"); const st=p.join("\n"); ob[6+i*2]=`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${7+i*2} 0 R >>`; ob[7+i*2]=`<< /Length ${st.length} >>\nstream\n${st}\nendstream`; });
+      let o="%PDF-1.4\n"; const of=[]; for(let i=1;i<ob.length;i++){ of[i]=o.length; o+=`${i} 0 obj\n${ob[i]}\nendobj\n`; } const xr=o.length; o+=`xref\n0 ${ob.length}\n0000000000 65535 f \n`+of.slice(1).map(x=>String(x).padStart(10,"0")+" 00000 n \n").join("")+`trailer\n<< /Size ${ob.length} /Root 1 0 R /Info 5 0 R >>\nstartxref\n${xr}\n%%EOF`; const u=new Uint8Array(o.length); for(let i=0;i<o.length;i++)u[i]=o.charCodeAt(i); return new Blob([u],{type:"application/pdf"}); } }; return d; }
+
+/* ===== WOCHENBERICHT ===== */
+let berOff=0;
+function berData(){ const mon=shift(mondayOf(todayStr()),berOff*7), end=shift(mon,7), inW=d=>d&&d>=mon&&d<end, iso=x=>x?new Date(x).toLocaleDateString("sv-SE"):""; const dt=new Date(mon+"T12:00"), V=DB.visits.filter(v=>inW(v.date)).sort((a,b)=>a.date.localeCompare(b.date)); const nx=berOff<0?end:shift(mon,7);
+  return {mon,sun:shift(mon,6),kw:isoWeek(dt).week,key:weekKey(dt),V,pers:V.filter(isBesuch).length,goal:DB.meta.weeklyGoal||15,neu:DB.customers.filter(c=>inW(iso(c.createdAt))),muster:V.filter(v=>v.muster).length,ang:V.filter(v=>v.angebot).length,pipe:DB.pipeline.filter(p=>p.stage!=="gewonnen"&&p.stage!=="verloren"),won:DB.pipeline.filter(p=>p.stage==="gewonnen"&&inW(iso(p.updatedAt))),lost:DB.pipeline.filter(p=>p.stage==="verloren"&&inW(iso(p.updatedAt))),rek:DB.complaints.filter(x=>x.status!=="geloest"),next:DB.tasks.filter(x=>!x.done&&x.dueDate&&x.dueDate>=nx&&x.dueDate<shift(nx,7)).sort((a,b)=>taskTimeKey(a).localeCompare(taskTimeKey(b)))}; }
+const berName=id=>{ const c=cust(id); return c?c.name:"Gelöschter Kunde"; };
+function berPdf(){ const b=berData(), d=pdfDoc(), asks=(DB.weeklyAsk||{})[b.key]||"", note=DB.weeklyNotes[b.key]||""; const title="Wochenbericht KW "+b.kw;
+  d.text(title,{size:22,bold:true}); d.gap(2); d.text([DB.meta.owner,DB.meta.sub||"Außendienst · synlab",fmtDate(b.mon)+" bis "+fmtDate(b.sun)].join(" · ").replace(/·/g,"–"),{size:10,color:"#5b6180"}); d.gap(8);
+  d.tiles([[b.pers+" / "+b.goal,"Besuche / Wochenziel"],[b.V.length-b.pers,"weitere Kontakte"],[b.neu.length,"neue Kunden erfasst"],[b.muster+" / "+b.ang,"Muster / Angebote"]]);
+  if(note){ d.head("Fazit"); d.text(note); } if(asks){ d.head("Dabei brauche ich Unterstützung"); d.text(asks); }
+  d.head("Kontakte"); if(b.V.length)b.V.forEach(v=>d.bullet(fmtDate(v.date)+"  "+berName(v.customerId)+" ("+v.kind+")",[v.topic,v.nextStep?"Nächster Schritt: "+v.nextStep:""].filter(Boolean).join(" – "))); else d.text("Keine Kontakte erfasst.");
+  if(b.won.length||b.lost.length){ d.head("Abschlüsse"); b.won.forEach(p=>d.bullet("Gewonnen: "+berName(p.customerId),p.title||"")); b.lost.forEach(p=>d.bullet("Verloren: "+berName(p.customerId),p.title||"")); }
+  d.head("Pipeline (aktueller Stand)"); if(b.pipe.length)STAGES.forEach(s=>b.pipe.filter(p=>p.stage===s.id).forEach(p=>d.bullet(s.label+": "+berName(p.customerId),[p.title,p.potenzial,p.nextStep?"Nächster Schritt: "+p.nextStep:""].filter(Boolean).join(" – ")))); else d.text("Keine offenen Chancen.");
+  if(b.rek.length){ d.head("Offene Reklamationen (aktueller Stand)"); b.rek.forEach(x=>d.bullet(berName(x.customerId)+": "+x.subject)); }
+  d.head("Geplant für die Folgewoche"); if(b.next.length)b.next.slice(0,20).forEach(x=>d.bullet(fmtDate(x.dueDate)+(x.dueTime?" "+x.dueTime:"")+"  "+x.title,x.customerId&&!x.title.includes(berName(x.customerId))?berName(x.customerId):"")); else d.text("Noch keine Aufgaben mit Termin.");
+  return {blob:d.blob(title),name:"Wochenbericht_KW"+String(b.kw).padStart(2,"0")+"_"+b.mon.slice(0,4)+".pdf",title}; }
+function berSave(blob,name){ const a=document.createElement("a"); a.href=URL.createObjectURL(blob); a.download=name; a.click(); setTimeout(()=>URL.revokeObjectURL(a.href),4000); toast("PDF erstellt"); }
+function renderBericht(){ const b=berData(); if(!DB.weeklyAsk)DB.weeklyAsk={}; const ta=(id,l,v,p)=>`<div class="field"><label for="${id}">${l}</label><textarea id="${id}" placeholder="${p}">${esc(v||"")}</textarea></div>`, tile=(v,l,c)=>`<div class="dash-tile" style="--tc:var(--${c})"><div class="dk num">${v}</div><div class="dl">${l}</div></div>`;
+  let html=`<div class="view"><button class="back" data-goto="heute"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Start</button><div class="greet" style="margin-bottom:12px"><h1>Wochenbericht</h1><p>KW ${b.kw} · ${fmtDate(b.mon)} bis ${fmtDate(b.sun)}</p></div>
+   <div class="btn-row" style="margin-bottom:14px"><button class="btn sm ghost" id="bPrev">‹ Vorwoche</button><button class="btn sm ghost" id="bNext" ${berOff>=0?"disabled style='opacity:.4'":""}>Folgewoche ›</button></div>
+   <div class="dash-grid" style="margin-bottom:14px">${tile(b.pers+"/"+b.goal,"Besuche/Ziel","teal")}${tile(b.neu.length,"Neue Kunden","indigo")}${tile(b.muster+"/"+b.ang,"Muster/Angebote","blue")}${tile(b.pipe.length,"Offene Chancen","violet")}</div>
+   ${ta("bNote","Fazit der Woche",DB.weeklyNotes[b.key],"Was lief gut, was nicht?")}${ta("bAsk","Dabei brauche ich Unterstützung",DB.weeklyAsk[b.key],"z. B. Klärung der Abholzeiten in Freising")}
+   <div class="btn-row"><button class="btn" id="bShare">PDF teilen</button><button class="btn ghost" id="bDown">PDF speichern</button></div>
+   <div class="subtitle">Im Bericht enthalten</div><div class="card" style="padding:2px 14px">${kv("Kontakte",b.V.length?b.V.map(v=>esc(berName(v.customerId))).join("<br>"):"keine")}${kv("Pipeline",b.pipe.length+" offen, "+b.won.length+" gewonnen, "+b.lost.length+" verloren")}${kv("Reklamationen",b.rek.length+" offen")}${kv("Folgewoche",b.next.length+(b.next.length===1?" Aufgabe":" Aufgaben"))}</div>
+   <p class="muted" style="font-size:12px;margin-top:12px">Ausführliche Besuchsberichte kommen nicht ins PDF, nur Thema und nächster Schritt.</p></div>`;
+  app.innerHTML=html; bindNavOnly(); $("#bPrev").onclick=()=>{ berOff--; renderBericht(); }; $("#bNext").onclick=()=>{ if(berOff<0){ berOff++; renderBericht(); } };
+  $("#bNote").oninput=e=>{ DB.weeklyNotes[b.key]=e.target.value; save(); }; $("#bAsk").oninput=e=>{ DB.weeklyAsk[b.key]=e.target.value; save(); };
+  $("#bDown").onclick=()=>{ const p=berPdf(); berSave(p.blob,p.name); }; $("#bShare").onclick=async()=>{ const p=berPdf(); try{ const f=new File([p.blob],p.name,{type:"application/pdf"}); if(navigator.canShare&&navigator.canShare({files:[f]})){ await navigator.share({files:[f],title:p.title}); return; } }catch(e){ if(e&&e.name==="AbortError")return; } berSave(p.blob,p.name); }; }
+
+/* ===== AKQUISE-AGENT ===== */
+const SCOUT_API=["https://overpass.private.coffee/api/interpreter","https://overpass-api.de/api/interpreter"];
+const GEBIET_LK=["Freising","Erding","LK München","München (Stadt)","Dachau","Fürstenfeldbruck","Starnberg"], GEBIET=[{lat:48.4702,lng:11.9378},{lat:47.9975,lng:11.3410}];
+function gebietKm(p){ if(typeof p.lat!=="number"||typeof p.lng!=="number")return 0; const kx=74.2,ky=111.2,[a,b]=GEBIET; const bx=(b.lng-a.lng)*kx,by=(b.lat-a.lat)*ky,px=(p.lng-a.lng)*kx,py=(p.lat-a.lat)*ky; const t=Math.max(0,Math.min(1,(px*bx+py*by)/(bx*bx+by*by))); return Math.hypot(px-t*bx,py-t*by); }
+const inGebiet=h=>{ const o=scout(); return o.lks.includes(h.lk)&&(!o.km||gebietKm(h)<=o.km); };
+const SCOUT_WAIT=[0,20000,30000,45000];
+/* 3 = meist hoher Laborbedarf, 2 = mittel, 1 = meist gering (Einschätzung, keine Messwerte) */
+const SCOUT_FACH=[[/general|family|allgemein|hausarzt|hausärzt/i,"Allgemeinmedizin",3],[/diabet/i,"Diabetologie",3],[/haemato|hemato|oncolog|onkolog|hämato/i,"Hämatologie/Onkologie",3],[/nephro|dialys|nieren/i,"Nephrologie",3],[/endocrin|endokrin/i,"Endokrinologie",3],[/rheuma/i,"Rheumatologie",3],[/gynaec|gynec|obstet|frauen|gynäk/i,"Gynäkologie",3],[/fertil|kinderwunsch/i,"Kinderwunsch",3],[/urolog/i,"Urologie",3],[/internal|internist|innere/i,"Innere Medizin",3],[/gastro/i,"Gastroenterologie",3],[/infect|infekt/i,"Infektiologie",3],[/paediat|pediat|kinder/i,"Pädiatrie",2],[/dermat|hautarzt|venere/i,"Dermatologie",2],[/cardio|kardio/i,"Kardiologie",2],[/pulmo|pneumo|lungen/i,"Pneumologie",2],[/allerg/i,"Allergologie",2],[/occupational|arbeitsmed/i,"Arbeitsmedizin",2],[/neurolog/i,"Neurologie",2],[/psychiat/i,"Psychiatrie",1],[/ophthal|augen/i,"Augenheilkunde",1],[/orthop/i,"Orthopädie",1],[/otolaryng|hno/i,"HNO",1],[/surg|chirurg/i,"Chirurgie",1],[/radiolog|strahlen|nuklear/i,"Radiologie",1]];
+const SCOUT_SKIP=/physio|bereitschaftspraxis|zahn|dent|tierarzt|tierklinik|logop|ergother|heilpraktik|psychotherap|osteopath|kieferorth|synlab|\blabor\b|laborarzt|laborarztpraxis|labormedizin|patholog|pflege|\breha|hebamm|blutspend|kosmetik|ästhet|aesthet|beauty|massage|fitness|sanitäts/i;
+let scoutRun=null, scoutF={lk:"alle",st:"neu",max:30,q:""};
+function scout(){ if(!DB.scout||typeof DB.scout!=="object")DB.scout={}; const o=DB.scout; if(!Array.isArray(o.lks))o.lks=GEBIET_LK.slice(); if(o.km==null)o.km=15; if(!Array.isArray(o.syn))o.syn=[]; if(o.every==null)o.every=7; if(!o.last)o.last={}; if(!o.fail)o.fail={}; if(!Array.isArray(o.hits))o.hits=[]; return o; }
+function scoutOpen(){ return scout().hits.filter(h=>h.st==="neu"&&h.w>=2&&inGebiet(h)); }
+function scoutNew(){ return scoutOpen().filter(h=>h.fresh).length; }
+function scoutQuery(lk){ const n=lk==="München (Stadt)"?"^München$":lk==="LK München"?"^Landkreis München$":"^(Landkreis )?"+lk+"$";
+  return `[out:json][timeout:60];area["boundary"="administrative"]["admin_level"="6"]["name"~"${n}"]->.a;(nwr["amenity"~"^(doctors|clinic|hospital)$"]["name"](area.a);nwr["healthcare"~"^(doctor|clinic|hospital|centre)$"]["name"](area.a););out center tags;`; }
+const scoutSleep=ms=>new Promise(r=>setTimeout(r,ms));
+async function scoutFetch(q){ for(let i=0;i<SCOUT_WAIT.length;i++){ if(SCOUT_WAIT[i]){ scoutMsg("Server ausgelastet, neuer Versuch in "+SCOUT_WAIT[i]/1000+" s"); await scoutSleep(SCOUT_WAIT[i]); }
+    if(navigator.onLine===false)throw new Error("offline");
+    const ac=new AbortController(), tm=setTimeout(()=>ac.abort(),70000);
+    try{ const r=await fetch(SCOUT_API[i%2],{method:"POST",body:new URLSearchParams({data:q}),signal:ac.signal}); if(r.ok){ const j=JSON.parse(await r.text()); if(Array.isArray(j.elements)&&!/error/i.test(j.remark||""))return j.elements; } }catch(e){} finally{ clearTimeout(tm); } }
+  throw new Error("busy"); }
+const scoutNorm=x=>(x||"").toLowerCase().replace(/\b(dr|med|dres|prof|praxis|gemeinschaftspraxis|facharzt|fachärztin|für|und|dipl)\b\.?/g," ").replace(/[^a-z0-9äöüß]+/g," ").trim();
+const GENERIC=/^(praxis|praxen|zentrum|gemeinschaft\w*|hausarzt\w*|hausärzt\w*|hausaerzt\w*|facharzt\w*|fachärzt\w*|arztpraxis|ärztehaus|versorgungszentrum|medizin\w*|allgemein\w*|innere|gesundheit\w*|klinik\w*|klinikum|kinder\w*|jugend\w*|frauen\w*|augen\w*|haut\w*|diabet\w*|onkolog\w*|kardiolog\w*|neurolog\w*|urolog\w*|gynäkolog\w*|internist\w*|dermatolog\w*|orthopäd\w*|radiolog\w*|chirurg\w*|münchen|dachau|freising|erding|starnberg|moosburg|fürstenfeldbruck|landkreis|nord|west|stadt|haus|team|kollegen|partner)$/i;
+const scoutTok=(n,h)=>{ const city=scoutNorm(((h&&h.plz)||"").replace(/\d+/g,"")).split(" "); return n.split(" ").filter(x=>x.length>3&&!GENERIC.test(x.replace(/[^\wäöüß]/g,""))&&!city.includes(x)); };
+const scoutTel=x=>{ let d=waNumber(String(x||"").split(/[;,]/)[0].replace(/\(0\)/g,"")); return d.length>6?d:""; };
+function scoutParse(el,lk){ const t=el.tags||{}; const name=(t.name||"").trim(); if(!name)return null; const sp=t["healthcare:speciality"]||"";
+  if(t.healthcare&&!/^(doctor|clinic|hospital|centre|yes)$/.test(t.healthcare))return null; if(SCOUT_SKIP.test(name)||/synlab/i.test(t.operator||"")||/^(dentist|psychotherapist|physiotherap|laboratory|patholog)/i.test(sp))return null;
+  const lat=el.lat??(el.center&&el.center.lat), lng=el.lon??(el.center&&el.center.lon); const type=t.amenity==="hospital"||t.healthcare==="hospital"?"Klinik":(/mvz|versorgungszentrum/i.test(name)||t.amenity==="clinic")?"MVZ":"Praxis";
+  let f=SCOUT_FACH.filter(x=>x[0].test(sp)); if(!f.length)f=SCOUT_FACH.filter(x=>x[0].test(name+" "+(t.description||"")));
+  if(t.healthcare==="centre"&&!t.amenity&&!f.length)return null;
+  const w=type==="Klinik"?3:f.length?Math.max(...f.map(x=>x[2])):2; const web=t.website||t["contact:website"]||"";
+  return {id:el.type[0]+el.id,name,type,fach:type==="Klinik"?"":f.slice().sort((a,b)=>b[2]-a[2]).slice(0,3).map(x=>x[1]).join(", "),w,lk,str:[t["addr:street"],t["addr:housenumber"]].filter(Boolean).join(" "),plz:[t["addr:postcode"],t["addr:city"]].filter(Boolean).join(" "),tel:t.phone||t["contact:phone"]||"",mail:t.email||t["contact:email"]||"",oh:(t.opening_hours||"").slice(0,200),web:/^https?:\/\//i.test(web)?web:"",lat,lng}; }
+function scoutKnown(h){ const n=scoutNorm(h.name), tel=scoutTel(h.tel); return DB.customers.some(c=>{ if(c.osmId===h.id)return true; const m=scoutNorm(c.name); const near=typeof c.lat==="number"&&typeof h.lat==="number"&&_hav(c,h)<0.15; const samePlace=near||(c.strasse&&h.str&&scoutNorm(c.strasse)===scoutNorm(h.str))||(c.landkreis===h.lk&&(!h.str||!c.strasse));
+    if(n&&n===m&&samePlace)return true; if(tel&&(c.contacts||[]).some(k=>scoutTel(k.phone)===tel))return true; if(near){ const a=m.split(" "); return scoutTok(n,h).some(x=>a.includes(x)); } return false; }); }
+/* Abgleich mit importierter synlab-Kundenliste */
+const synStr=x=>scoutNorm((x||"").replace(/str\.|straße|strasse/gi,"str")).replace(/ /g,"");
+function synMatch(h){ const L=scout().syn; if(!L.length)return false; const n=scoutNorm(h.name),tel=scoutTel(h.tel),st=synStr(h.str),plz=(h.plz.match(/\d{5}/)||[""])[0],tok=scoutTok(n,h); let chk=false;
+  const hit=L.some(x=>{ if(tel&&x.t===tel)return true; if(n&&x.n===n&&(!plz||!x.p||x.p===plz))return true; if(st&&/\d/.test(st)&&x.s===st&&(!plz||!x.p||x.p===plz)){ const a=x.n.split(" "); if(tok.some(z=>a.includes(z)))return true; chk=true; } return false; }); h.chk=!hit&&chk; return hit; }
+function synRecheck(){ let n=0; scout().hits.forEach(h=>{ if(h.st==="neu"&&synMatch(h)){ h.st="synlab"; h.fresh=false; n++; } }); return n; }
+function synImport(f){ readCsvText(f,txt=>{ const rows=parseCSV(txt); const head=(rows[0]||[]).map(h=>h.trim().toLowerCase()); const col=(...a)=>head.findIndex(h=>a.some(x=>h.indexOf(x)===0)); const ci={n:col("name","praxis","kunde","einsender","firma"),s:col("straße","strasse","str.","adresse"),p:col("plz","postleitzahl"),t:col("telefon","tel")};
+    if(ci.n<0){ toast("Spalte „Name“ fehlt in der Liste"); return; } const g=(w,i)=>i<0||w[i]==null?"":String(w[i]).trim();
+    const L=rows.slice(1).map(w=>({n:scoutNorm(g(w,ci.n)),s:synStr(g(w,ci.s)),p:(g(w,ci.p).match(/\d{5}/)||[""])[0],t:scoutTel(g(w,ci.t))})).filter(x=>x.n); if(!L.length){ toast("Keine Datenzeilen gefunden"); return; }
+    snapshot(); scout().syn=L; const n=synRecheck(); save(); closeSheet(); render(); toast(L.length+" synlab-Kunden geladen, "+n+" Treffer entfernt",{label:"Rückgängig",fn:undo}); }); }
+function synSheet(){ const o=scout(); openSheet(`<h2>synlab-Abgleich</h2><p class="muted" style="margin-top:0">Welches Labor eine Praxis nutzt, ist nicht öffentlich. Mit der Kundenliste von synlab nimmt der Agent bestehende Kunden aus den Treffern.</p><p class="muted">CSV mit der Spalte <b>Name</b>, am besten auch <b>Straße</b>, <b>PLZ</b> und <b>Telefon</b>. Die Liste bleibt auf diesem Gerät. Bitte nur mit Freigabe von synlab verwenden.</p><div class="info">${o.syn.length?o.syn.length+" synlab-Kunden geladen.":"Noch keine Liste geladen."}</div><button class="btn wide" id="syGo">${o.syn.length?"Liste ersetzen":"Liste auswählen"}</button><input type="file" id="syIn" accept=".csv,text/csv" style="display:none">${o.syn.length?`<button class="link-btn" id="syDel" style="color:var(--coral);display:block;margin:12px auto 0">Liste löschen</button>`:""}`);
+  $("#syGo").onclick=()=>$("#syIn").click(); $("#syIn").onchange=e=>{ const f=e.target.files[0]; if(f)synImport(f); e.target.value=""; }; const d=$("#syDel"); if(d)d.onclick=()=>{ snapshot(); scout().syn=[]; scout().hits.forEach(h=>delete h.chk); save(); closeSheet(); render(); toast("Liste gelöscht",{label:"Rückgängig",fn:undo}); }; }
+function scoutMerge(lk,els){ const o=scout(), first=!o.last[lk], map=new Map(o.hits.map(h=>[h.id,h])); let add=0;
+  els.forEach(el=>{ const h=scoutParse(el,lk); if(!h)return; const old=map.get(h.id); if(old){ Object.assign(old,h); if(old.st==="neu")old.st=scoutKnown(old)?"kunde":synMatch(old)?"synlab":"neu"; return; }
+    if([...map.values()].some(x=>x.lk===lk&&scoutNorm(x.name)===scoutNorm(h.name)&&typeof x.lat==="number"&&typeof h.lat==="number"&&_hav(x,h)<0.15))return;
+    h.st=scoutKnown(h)?"kunde":synMatch(h)?"synlab":"neu"; h.seen=todayStr(); h.fresh=!first&&h.st==="neu"; if(h.st==="neu"&&h.w>=2&&inGebiet(h))add++; o.hits.push(h); map.set(h.id,h); });
+  o.last[lk]=new Date().toISOString(); delete o.fail[lk]; save(); return add; }
+function scoutMsg(m){ if(scoutRun)scoutRun.msg=m; const e=$("#scoutMsg"); if(e)e.textContent=m; }
+function scoutDue(){ const o=scout(); if(!o.every)return[]; return o.lks.filter(l=>{ const f=o.fail[l]; if(f&&Date.now()-new Date(f)<36e5)return false; const x=o.last[l]; return !x||Date.now()-new Date(x)>=o.every*864e5-36e5; }); }
+async function scoutStart(list,auto){ if(scoutRun||!list.length)return; if(navigator.onLine===false){ if(!auto)toast("Kein Internet – später erneut versuchen"); return; }
+  scoutRun={msg:"Startet …"}; if(state.view==="scout")renderScout(); let add=0, bad=[], none=[];
+  for(let i=0;i<list.length;i++){ const lk=list[i]; if(i)await scoutSleep(5000); scoutMsg("Durchsuche "+lk+" ("+(i+1)+"/"+list.length+")");
+    try{ const els=await scoutFetch(scoutQuery(lk)); if(!els.length){ none.push(lk); scout().fail[lk]=new Date().toISOString(); save(); } else add+=scoutMerge(lk,els); }catch(e){ bad.push(lk); scout().fail[lk]=new Date().toISOString(); save(); } }
+  scoutRun=null; const msg=bad.length?"Nicht erreichbar: "+bad.join(", ")+". Später erneut versuchen.":none.length?"Keine Daten für "+none.join(", "):add?add+" neue Treffer":"Keine neuen Praxen";
+  if(!auto||add)toast(msg); if((state.view==="scout"||state.view==="heute")&&!overlay.classList.contains("on"))render(); }
+function scoutAuto(){ if(document.visibilityState==="hidden")return; const d=scoutDue(); if(d.length)scoutStart(d,true); }
+function scoutHeuteCard(){ const o=scout(), a=scoutOpen(), n=scoutNew(); if(!o.lks.length||!a.length)return""; return `<div class="card" style="margin-bottom:16px"><div class="row" data-goto="scout"><div class="body"><div class="t">Akquise-Agent</div><div class="s">${n?n+" neu eingetragen · ":""}${a.length} offene Treffer</div></div><span class="badge ${n?'b-red':'b-ziel'}">${n?"Neu":"Ansehen"}</span></div></div>`; }
+function scoutSettings(){ const o=scout(); openSheet(`<h2>Suchgebiet</h2><p class="muted" style="margin-top:0">Die App fragt nur nach dem Namen des Landkreises. Kundendaten werden nicht übertragen.</p><div class="field"><label>Korridor Moosburg bis Starnberg</label><select id="sc_km">${[[5,"5 km um die Linie"],[10,"10 km um die Linie"],[15,"15 km um die Linie"],[25,"25 km um die Linie"],[0,"Ganze Landkreise"]].map(x=>`<option value="${x[0]}" ${o.km===x[0]?"selected":""}>${x[1]}</option>`).join("")}</select></div><div class="checkrow">${LANDKREISE.filter(l=>l!=="Sonstige").map(l=>`<label class="checkbox" style="gap:10px"><input type="checkbox" value="${l}" data-slk ${o.lks.includes(l)?"checked":""} style="width:20px;height:20px;flex:none">${l}</label>`).join("")}</div><div class="field"><label>Automatisch suchen</label><select id="sc_ev">${[[1,"täglich"],[7,"wöchentlich"],[30,"monatlich"],[0,"nur von Hand"]].map(x=>`<option value="${x[0]}" ${o.every===x[0]?"selected":""}>${x[1]}</option>`).join("")}</select></div><p class="muted">Die Suche läuft, sobald die App geöffnet ist und der Zeitpunkt erreicht wurde.</p><button class="btn wide" id="sc_ok">Speichern</button>`);
+  $("#sc_ok").onclick=()=>{ const l=[...sheet.querySelectorAll("[data-slk]")].filter(x=>x.checked).map(x=>x.value); if(!l.length){ toast("Bitte mindestens einen Landkreis wählen"); return; } const q=scout(); q.lks=l; q.every=parseInt($("#sc_ev").value,10); q.km=parseInt($("#sc_km").value,10); save(); closeSheet(); render(); const need=l.filter(x=>!q.last[x]); if(need.length)scoutStart(need); }; }
+function scoutToCust(h,due){ const cid=uid();
+  DB.customers.push({id:cid,osmId:h.id,name:h.name,type:h.type,fachrichtung:h.fach,landkreis:h.lk,stadtteil:"",strasse:h.str,plzOrt:h.plz,status:"ziel",prio:h.w===3?"hoch":h.w===2?"mittel":"niedrig",potenzial:"",potenzialNum:"",sprechzeiten:ohText(h.oh||""),besuchszeit:"",notes:[h.web?"Website: "+h.web:"","Quelle: Akquise-Agent (OpenStreetMap), "+fmtDate(todayStr())+". Angaben vor dem Besuch prüfen."].filter(Boolean).join("\n"),tags:["Akquise-Agent"],lat:h.lat??null,lng:h.lng??null,contacts:h.tel||h.mail?[{name:"Zentrale",role:"Sonstige",phone:h.tel,email:h.mail}]:[],createdAt:new Date().toISOString()});
+  DB.tasks.push({id:uid(),title:"Erstkontakt: "+h.name,customerId:cid,dueDate:due,done:false,source:"manual",createdAt:new Date().toISOString()});
+  h.st="kunde"; h.fresh=false; return cid; }
+function scoutTake(id){ const h=scout().hits.find(x=>x.id===id); if(!h)return; snapshot(); scoutToCust(h,addDays(7)); save(); render(); toast("Zielkunde und Aufgabe angelegt",{label:"Rückgängig",fn:undo}); }
+function scoutSyn(id){ const h=scout().hits.find(x=>x.id===id); if(!h)return; snapshot(); h.st="synlab"; h.fresh=false; save(); render(); toast("Als synlab-Kunde markiert",{label:"Rückgängig",fn:undo}); }
+function scoutSkip(id,back){ const h=scout().hits.find(x=>x.id===id); if(!h)return; snapshot(); h.st=back?"neu":"weg"; h.fresh=false; save(); render(); toast(back?"Wieder offen":"Aussortiert",{label:"Rückgängig",fn:undo}); }
+function renderScout(){ const o=scout(); if(scoutF.lk!=="alle"&&!o.lks.includes(scoutF.lk))scoutF.lk="alle"; const W={3:["hoch","b-ziel"],2:["mittel","b-amber"],1:["gering","b-inaktiv"]};
+  let html=`<div class="view"><button class="back" data-goto="heute"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Start</button><div class="greet" style="margin-bottom:14px"><h1>Akquise-Agent</h1><p>Praxen, MVZ und Kliniken ${o.km?"von Moosburg bis Starnberg":"in deinen Landkreisen"}.</p></div>`;
+  if(!o.lks.length){ html+=`<div class="know-block"><h3>In welchen Landkreisen bist du unterwegs?</h3><p class="muted" style="margin-top:0">Danach sucht der Agent von selbst und meldet neue Einträge auf der Startseite.</p><button class="btn wide" id="scSet">Gebiet wählen</button></div></div>`; app.innerHTML=html; bindNavOnly(); $("#scSet").onclick=scoutSettings; return; }
+  const inLk=h=>inGebiet(h)&&(scoutF.lk==="alle"||h.lk===scoutF.lk); const all=o.hits.filter(h=>h.st==="neu"&&inLk(h)); const open=all.filter(h=>h.w>=2), low=all.filter(h=>h.w===1), weg=o.hits.filter(h=>h.st==="weg"&&inLk(h)), syn=o.hits.filter(h=>h.st==="synlab"&&inLk(h));
+  const l=(scoutF.st==="weg"?weg:scoutF.st==="synlab"?syn:scoutF.st==="low"?low:scoutF.st==="hoch"?open.filter(h=>h.w===3):open).slice().sort((a,b)=>(b.fresh?1:0)-(a.fresh?1:0)||b.w-a.w||a.name.localeCompare(b.name));
+  const lasts=o.lks.map(x=>o.last[x]).filter(Boolean).sort(); const fails=o.lks.filter(x=>o.fail[x]);
+  html+=`<div class="info" id="scoutMsg" role="status">${scoutRun?esc(scoutRun.msg):lasts.length?"Zuletzt gesucht: "+new Date(lasts[lasts.length-1]).toLocaleDateString("de-DE")+" · "+({1:"täglich",7:"wöchentlich",30:"monatlich",0:"nur von Hand"}[o.every]||""):"Noch keine Suche gelaufen."}</div>
+   ${fails.length&&!scoutRun?`<div class="warn">Letzte Suche ohne Ergebnis: ${fails.map(esc).join(", ")}. Der Datendienst ist zeitweise ausgelastet.</div>`:""}
+   <div class="${o.syn.length?"info":"warn"}">${o.syn.length?`Abgeglichen mit ${o.syn.length} synlab-Kunden.`:"Ob eine Praxis schon bei synlab ist, weiß der Agent erst mit der Kundenliste."} <button class="link-btn" id="scSyn" style="padding:0;text-decoration:underline">${o.syn.length?"Liste verwalten":"Liste laden"}</button></div>
+   <div class="btn-row" style="margin-bottom:14px"><button class="btn" id="scGo" ${scoutRun?"disabled style='opacity:.5'":""}>${scoutRun?"Sucht …":"Jetzt suchen"}</button><button class="btn ghost" id="scSet">Gebiet ändern</button></div>
+   <div class="chips">${[["neu","Passend "+open.length],["hoch","Laborbedarf hoch "+open.filter(h=>h.w===3).length],["low","Gering "+low.length],["synlab","Bei synlab "+syn.length],["weg","Aussortiert "+weg.length]].map(x=>`<button class="chip ${scoutF.st===x[0]?'on':''}" data-scst="${x[0]}">${x[1]}</button>`).join("")}</div>
+   ${o.lks.length>1?`<div class="toolbar"><select class="lk-select" id="scLk" aria-label="Landkreis"><option value="alle">Alle Landkreise</option>${o.lks.map(x=>`<option ${scoutF.lk===x?"selected":""}>${x}</option>`).join("")}</select></div>`:""}`;
+  if(!l.length)html+=emptyBox("search",scoutRun?"Suche läuft":"Keine Treffer",scoutRun?"Das kann ein bis zwei Minuten dauern.":"In dieser Ansicht ist nichts offen.");
+  l.slice(0,scoutF.max).forEach(h=>{ html+=`<div class="know-block" style="padding:14px"><div style="display:flex;gap:10px;align-items:flex-start"><div style="flex:1;min-width:0"><div style="font-weight:700;font-size:15px;overflow-wrap:anywhere">${esc(h.name)}${h.fresh?` <span class="badge b-red">neu</span>`:""}</div><div class="muted" style="margin-top:2px;font-size:13px">${esc([h.type,h.fach||"Fachrichtung unbekannt"].filter(x=>!(h.type==="Klinik"&&x==="Fachrichtung unbekannt")).join(" · "))}</div><div class="muted" style="font-size:13px">${esc([h.str,h.plz].filter(Boolean).join(", ")||h.lk)}</div>${h.oh?`<div class="muted" style="font-size:13px;overflow-wrap:anywhere">${esc(ohText(h.oh))}</div>`:""}${h.chk?`<div style="font-size:13px;color:var(--coral);margin-top:3px">Gleiche Adresse steht auf der synlab-Liste. Bitte prüfen.</div>`:""}</div><span class="badge ${W[h.w][1]}">${W[h.w][0]}</span></div>
+    <div class="btn-row" style="margin-top:12px">${scoutF.st==="weg"||scoutF.st==="synlab"?`<button class="btn sm ghost" data-scback="${h.id}">Zurückholen</button>`:`<button class="btn sm" data-sctake="${h.id}">Übernehmen</button><button class="btn sm ghost" data-scsyn="${h.id}">Schon bei synlab</button><button class="btn sm ghost" data-scskip="${h.id}">Passt nicht</button>`}${h.web?`<a class="btn sm ghost" href="${esc(h.web)}" target="_blank" rel="noopener">Website</a>`:""}<a class="btn sm ghost" href="${typeof h.lat==="number"?esc(applePlace(h.name,h.lat,h.lng)):appleMaps(h.name,h.plz)}" target="_blank" rel="noopener">Karte</a></div></div>`; });
+  if(l.length>scoutF.max)html+=`<button class="btn ghost wide" id="scMore">Weitere anzeigen (${l.length-scoutF.max})</button>`;
+  html+=`<p class="muted" style="font-size:12px;margin-top:16px">„Hoch, mittel, gering“ ist eine grobe Einschätzung nach Fachrichtung. Die Liste ist nicht vollständig, Angaben können veraltet sein.<br>Daten: © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap-Mitwirkende</a> (ODbL)</p></div>`;
+  app.innerHTML=html; bindNavOnly(); $("#scSet").onclick=scoutSettings; $("#scGo").onclick=()=>scoutStart(scout().lks.slice());
+  const on=(a,f)=>app.querySelectorAll("["+a+"]").forEach(b=>b.addEventListener("click",()=>f(b.getAttribute(a))));
+  on("data-scst",v=>{ scoutF.st=v; scoutF.max=30; renderScout(); }); on("data-sctake",scoutTake); on("data-scskip",v=>scoutSkip(v)); on("data-scsyn",scoutSyn); const sy=$("#scSyn"); if(sy)sy.onclick=synSheet; on("data-scback",v=>scoutSkip(v,true));
+  const sl=$("#scLk"); if(sl)sl.onchange=()=>{ scoutF.lk=sl.value; scoutF.max=30; renderScout(); }; const mo=$("#scMore"); if(mo)mo.onclick=()=>{ scoutF.max+=30; const y=window.scrollY; renderScout(); window.scrollTo(0,y); }; }
+setTimeout(()=>{ try{ scoutAuto(); }catch(e){} },6000);
+document.addEventListener("visibilitychange",()=>{ setTimeout(()=>{ try{ scoutAuto(); }catch(e){} },3000); });
+
+/* ===== EINARBEITUNG (90 Tage) ===== */
+const ONB_PHASES=[
+ {t:"Vor dem Start",c:"var(--violet)",i:[
+  ["v1",-3,"Voll-Backup einmal ausprobieren","Menü › Daten & Sicherung › Voll-Backup, Datei sicher ablegen"],
+  ["v2",-3,"App-Sperre einrichten","Menü › Daten & Sicherung › App-Sperre"],
+  ["v3",-1,"Anfahrt und Ablauf des ersten Tages klären","Uhrzeit, Ort, Ansprechpartner, Unterlagen"]]},
+ {t:"Woche 1 · Ankommen",c:"var(--teal)",i:[
+  ["a1",2,"Klären: Welches CRM gibt synlab vor?","Und: Dürfen Kundendaten in dieser App liegen? Vorher keine echten Praxen erfassen"],
+  ["a2",3,"Zugänge und Ausstattung prüfen","Laptop, Telefon, Auto, Mail, CRM, Order-Entry-Demo"],
+  ["a3",4,"Erwartungen mit der Führungskraft klären","Ziele, Besuche pro Woche, Berichtswege"],
+  ["a4",5,"Interne Ansprechpartner notieren","Kundenservice, Logistik, IT-Anbindung, Fachärzte, Abrechnung"]]},
+ {t:"Bis Tag 30 · Verstehen",c:"var(--blue)",i:[
+  ["b1",10,"Leistungsportfolio in eigenen Worten festhalten","Menü › Wissen"],
+  ["b2",14,"Kundenliste und Gebiet übernehmen","Nur nach Freigabe: Menü › Daten & Sicherung › CSV importieren"],
+  ["b3",14,"Bei erfahrenen Kolleg:innen mitfahren","Gute Fragen und Einwände mitschreiben"],
+  ["b4",21,"Probenweg einmal komplett ansehen","Abholung, Labor, Befund, Rückfragen"],
+  ["b5",28,"Wichtigste Bestandskunden persönlich vorstellen","Leitfaden „Erstbesuch“ nutzen"],
+  ["b6",30,"30-Tage-Gespräch mit der Führungskraft","Was läuft, was fehlt, was ist als Nächstes dran?"]]},
+ {t:"Bis Tag 60 · Aufbauen",c:"var(--amber)",i:[
+  ["c1",40,"Häufigste Einwände mit Antworten sammeln","Menü › Wissen"],
+  ["c2",45,"Besuchsrhythmus je Kunde festlegen","Bestand, Interessent, Zielkunde"],
+  ["c3",50,"Zielkunden auswählen und in die Pipeline setzen","Lieber zehn gute als fünfzig zufällige"],
+  ["c4",60,"60-Tage-Gespräch mit der Führungskraft","Zahlen aus Ziele & Aktivität mitnehmen"]]},
+ {t:"Bis Tag 90 · Selbstständig",c:"var(--green)",i:[
+  ["d1",75,"Alle aktiven Kunden einmal gesprochen","Fortschritt steht oben auf dieser Seite"],
+  ["d2",80,"Offene Angebote und Muster nachfassen","Pipeline durchgehen"],
+  ["d3",85,"Gebietsplan fürs nächste Quartal erstellen","Schwerpunkte, Routen, Ziele"],
+  ["d4",90,"90-Tage-Gespräch mit der Führungskraft","Bilanz ziehen, Ziele vereinbaren"]]}];
+function onb(){ if(!DB.onboarding||typeof DB.onboarding!=="object")DB.onboarding={start:"",done:{},own:[]}; const o=DB.onboarding; if(!o.done)o.done={}; if(!o.own)o.own=[]; return o; }
+function onbItems(){ const o=onb(); const a=[]; ONB_PHASES.forEach((p,pi)=>p.i.forEach(x=>a.push({id:x[0],day:x[1],t:x[2],s:x[3],p:pi}))); o.own.forEach(x=>a.push({id:x.id,due:x.due,t:x.t,s:"Eigener Punkt",own:true}));
+  a.forEach(x=>{ if(!x.own)x.due=o.start?onbDue(o.start,x.day):""; x.done=!!o.done[x.id]; }); return a; }
+function onbDue(st,day){ let d=shift(st,day>0?day-1:day); const w=new Date(d).getDay(); if(w===6)d=shift(d,-1); else if(w===0)d=shift(d,-2); return d; }
+function onbDay(){ const o=onb(); return o.start?daysAgo(o.start)+1:null; }
+function onbDayLabel(){ const d=onbDay(); if(d===null)return""; if(d<1){ const n=1-d; return n===1?"Morgen geht es los":"Noch "+n+" Tage bis zum Start"; } return d<=90?"Tag "+d+" von 90":"90 Tage geschafft"; }
+function onbRow(x){ const dl=x.done?{t:"",c:""}:dueLabel(x.due); return `<div class="row" style="align-items:flex-start" data-onb="${x.id}"><button class="chk ${x.done?'done':''}" aria-label="Erledigt: ${esc(x.t)}"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6L9 17l-5-5"/></svg></button><div class="body"><div class="t task-t ${x.done?'done':''}" style="white-space:normal">${esc(x.t)}</div><div class="s" style="white-space:normal">${esc(x.s)}</div></div>${dl.t?`<span class="badge ${dl.c||'b-inaktiv'}">${dl.t}</span>`:""}${x.own?`<button class="link-btn" data-onbdel="${x.id}" aria-label="Punkt löschen" style="color:var(--coral);padding:2px 6px">✕</button>`:""}</div>`; }
+function onbToggle(id){ const o=onb(); if(o.done[id])delete o.done[id]; else o.done[id]=todayStr(); save(); render(); }
+function onbHeuteCard(){ const o=onb(); if(!o.start){ if(DB.visits.length)return""; return `<div class="card" style="margin-bottom:16px"><div class="row" data-goto="einarbeitung"><div class="body"><div class="t">Neuer Job? Einarbeitung starten</div><div class="s">90-Tage-Plan und Leitfaden für Erstbesuche</div></div><span class="badge b-ziel">Öffnen</span></div></div>`; }
+  if(onbDay()>90)return""; const a=onbItems(), n=a.filter(x=>x.done).length; const next=a.filter(x=>!x.done).sort((p,q)=>p.due.localeCompare(q.due))[0];
+  return `<div class="card" style="margin-bottom:16px"><div class="row" data-goto="einarbeitung"><div class="body"><div class="t">Einarbeitung · ${onbDayLabel()}</div><div class="s">${next?"Als Nächstes: "+esc(next.t):"Alles erledigt"}</div></div><span class="badge b-ziel">${n}/${a.length}</span></div></div>`; }
+function renderEinarbeitung(){ const o=onb(); const a=onbItems(), n=a.filter(x=>x.done).length, pct=Math.round(n/a.length*100);
+  let html=`<div class="view"><button class="back" data-goto="heute"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 18l-6-6 6-6"/></svg>Start</button>
+    <div class="greet" style="margin-bottom:14px"><h1>Einarbeitung</h1><p>${o.start?onbDayLabel():"Dein Plan für die ersten 90 Tage."}</p></div>`;
+  if(!o.start){ const def=todayStr()<"2027-01-04"?"2027-01-04":todayStr();
+    html+=`<div class="know-block"><h3>Erster Arbeitstag</h3><p class="muted" style="margin-top:0">Daraus berechnet die App alle Termine. Du kannst das Datum jederzeit ändern.</p><div class="field"><input type="date" id="onbStart" aria-label="Erster Arbeitstag" value="${def}"></div>${DB.customers.length?`<div class="warn">Noch alte Kunden in der App? Erst unter <b>Menü › Daten &amp; Sicherung</b> das Voll-Backup ziehen und alles löschen, dann den Plan starten. Das Löschen entfernt auch den Plan.</div>`:""}<button class="btn wide" id="onbGo">Plan starten</button></div>`; }
+  else { const act=DB.customers.filter(c=>c.status!=="inaktiv"); const met=act.filter(c=>DB.visits.some(v=>v.customerId===c.id&&v.date>=o.start)).length; const od=a.filter(x=>!x.done&&x.due<todayStr()).length;
+    html+=`<div class="stats" style="grid-template-columns:repeat(3,1fr)"><div class="tile" style="--tc:var(--teal)"><div class="k num">${n}/${a.length}</div><div class="l">Erledigt</div></div><div class="tile" style="--tc:var(--coral)"><div class="k num">${od}</div><div class="l">Überfällig</div></div><div class="tile" style="--tc:var(--blue)"><div class="k num">${met}/${act.length}</div><div class="l">Kunden gesprochen</div></div></div>
+    <div style="height:10px;border-radius:6px;background:var(--line);overflow:hidden;margin:14px 0"><div style="height:100%;width:${pct}%;background:var(--teal)"></div></div>
+    <div class="btn-row" style="margin-bottom:22px"><button class="btn" id="onbVisit">Erstbesuch erfassen</button><button class="btn ghost" id="onbOwn">Eigener Punkt</button></div>`; }
+  ONB_PHASES.forEach((p,pi)=>{ const l=a.filter(x=>x.p===pi); html+=`<div class="sec"><div class="sec-head"><span class="sd" style="background:${p.c}"></span><h2>${p.t}</h2><span class="count">${l.filter(x=>x.done).length}/${l.length}</span></div><div class="card">${l.map(onbRow).join("")}</div></div>`; });
+  const own=a.filter(x=>x.own).sort((x,y)=>(x.due||"9").localeCompare(y.due||"9")); if(own.length)html+=`<div class="sec"><div class="sec-head"><span class="sd" style="background:var(--indigo)"></span><h2>Eigene Punkte</h2></div><div class="card">${own.map(onbRow).join("")}</div></div>`;
+  if(o.start)html+=`<button class="link-btn" id="onbDate" style="display:block;margin:16px auto 0">Erster Arbeitstag: ${fmtDate(o.start)} · ändern</button>`;
+  html+=`</div>`; app.innerHTML=html; bindNavOnly();
+  app.querySelectorAll("[data-onb]").forEach(el=>el.addEventListener("click",()=>onbToggle(el.dataset.onb)));
+  app.querySelectorAll("[data-onbdel]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); snapshot(); const q=onb(); q.own=q.own.filter(x=>x.id!==b.dataset.onbdel); delete q.done[b.dataset.onbdel]; save(); render(); toast("Gelöscht",{label:"Rückgängig",fn:undo}); }));
+  const go=$("#onbGo"); if(go)go.onclick=()=>{ const v=$("#onbStart").value; if(!v){toast("Datum fehlt");return;} onb().start=v; save(); render(); toast("Plan gestartet"); };
+  const ov=$("#onbVisit"); if(ov)ov.onclick=()=>firstVisitForm();
+  const oo=$("#onbOwn"); if(oo)oo.onclick=()=>{ openSheet(`<h2>Eigener Punkt</h2><div class="field"><label>Was ist zu tun? *</label><input id="oo_t"></div><div class="field"><label>Fällig am</label><input type="date" id="oo_d" value="${addDays(7)}"></div><button class="btn wide" id="oo_s">Anlegen</button>`); $("#oo_s").onclick=()=>{ const t=$("#oo_t").value.trim(); if(!t){toast("Text fehlt");return;} onb().own.push({id:uid(),t,due:$("#oo_d").value||""}); save(); closeSheet(); render(); }; };
+  const od=$("#onbDate"); if(od)od.onclick=()=>{ openSheet(`<h2>Erster Arbeitstag</h2><div class="field"><input type="date" id="od_d" aria-label="Erster Arbeitstag" value="${o.start}"></div><button class="btn wide" id="od_s">Speichern</button>`); $("#od_s").onclick=()=>{ const v=$("#od_d").value; if(!v)return; onb().start=v; save(); closeSheet(); render(); }; };
+}
+const FV_FIELDS=[["Aktuelles Labor","z. B. Labor XY, seit 2019"],["Probenvolumen","z. B. ca. 40 pro Woche"],["Abholung","Zeiten, Wünsche, Probleme"],["Praxissoftware / Order-Entry","z. B. Praxissystem, digitale Anforderung"],["Was läuft gut?","Das nicht verändern"],["Was stört?","Befundzeiten, Erreichbarkeit, Material …"],["Wer entscheidet?","Name und Rolle"]];
+function firstVisitForm(cid){ if(!DB.customers.length){ toast("Leg zuerst einen Kunden an",{label:"Anlegen",fn:()=>customerForm()}); return; }
+  const cs=DB.customers.slice().sort((x,y)=>x.name.localeCompare(y.name));
+  openSheet(`<h2>Erstbesuch</h2><p class="muted" style="margin-top:0">Nur ausfüllen, was du erfahren hast. Keine Patientendaten.</p>
+    <div class="field"><label>Kunde</label><select id="fv_c">${cs.map(c=>`<option value="${c.id}" ${c.id===cid?"selected":""}>${esc(c.name)}</option>`).join("")}</select></div>
+    <div class="field"><label>Datum</label><input type="date" id="fv_d" value="${todayStr()}"></div>
+    ${FV_FIELDS.map((f,i)=>`<div class="field"><label>${f[0]}</label><input id="fv_${i}" placeholder="${f[1]}"></div>`).join("")}
+    <div class="field"><label>Nächster Schritt</label><input id="fv_n" placeholder="z. B. Abholzeiten mit Logistik klären"></div>
+    <div class="field"><label>Wiedervorlage am (legt eine Aufgabe an)</label><input type="date" id="fv_w" value="${addDays(14)}"></div>
+    <button class="btn wide" id="fv_s">Speichern</button>`);
+  $("#fv_s").onclick=()=>{ const id=$("#fv_c").value, c=cust(id), next=$("#fv_n").value.trim(), fu=$("#fv_w").value||"";
+    const out=FV_FIELDS.map((f,i)=>{ const v=$("#fv_"+i).value.trim(); return v?f[0]+(f[0].endsWith("?")?" ":": ")+v:""; }).filter(Boolean).join("\n");
+    if(!out&&!next){ toast("Bitte mindestens ein Feld ausfüllen"); return; }
+    c.profil=c.profil||{}; FV_FIELDS.forEach((f,i)=>{ const v=$("#fv_"+i).value.trim(); if(v)c.profil[f[0]]=v; }); const beiSyn=/^\s*synlab/i.test($("#fv_0").value)&&(c.status==="ziel"||c.status==="interessent"); if(beiSyn)c.status="bestand";
+    DB.visits.push({id:uid(),customerId:id,createdAt:new Date().toISOString(),date:$("#fv_d").value||todayStr(),kind:"Besuch",topic:"Erstbesuch",outcome:out,nextStep:next,followupDate:fu,muster:false,angebot:false});
+    if(fu)DB.tasks.push({id:uid(),title:next||("Wiedervorlage "+c.name),customerId:id,dueDate:fu,done:false,source:"visit",createdAt:new Date().toISOString()});
+    save(); closeSheet(); render(); toast(beiSyn?"Gespeichert. Praxis ist schon bei synlab, Status: Bestandskunde":fu?"Erstbesuch und Aufgabe gespeichert":"Erstbesuch gespeichert"); };
 }
 
 /* ===== ZIELE & AKTIVITÄT ===== */
@@ -2280,7 +2586,7 @@ function exportFollowupsICS(){ const items=[];
     const summary=who?(it.title+" \u2013 "+who):it.title;
     const desc=[who?("Kunde: "+who):"",adr?("Adresse: "+adr):"",c&&c.landkreis?("Landkreis: "+c.landkreis):"","","AD-Cockpit"].filter(Boolean).join("\n");
     lines.push("BEGIN:VEVENT","UID:"+it.uid+"@ad-cockpit","DTSTAMP:"+stamp);
-    if(it.time&&/^\d{2}:\d{2}$/.test(it.time)){ const dt=_icsDate(it.date)+"T"+it.time.replace(":","")+"00"; const eh=String((parseInt(it.time.slice(0,2))+1)%24).padStart(2,"0"); const edt=_icsDate(it.date)+"T"+eh+it.time.slice(3,5)+"00"; lines.push("DTSTART:"+dt,"DTEND:"+edt); }
+    if(it.time&&/^\d{2}:\d{2}$/.test(it.time)){ const dt=_icsDate(it.date)+"T"+it.time.replace(":","")+"00"; const h0=parseInt(it.time.slice(0,2),10); const edt=_icsDate(it.date)+"T"+(h0>=23?"2359":String(h0+1).padStart(2,"0")+it.time.slice(3,5))+"00"; lines.push("DTSTART:"+dt,"DTEND:"+edt); }
     else { lines.push("DTSTART;VALUE=DATE:"+_icsDate(it.date),"DTEND;VALUE=DATE:"+_icsDate(end)); }
     lines.push("SUMMARY:"+_icsEsc(summary));
     if(adr)lines.push("LOCATION:"+_icsEsc(adr));
@@ -2323,9 +2629,9 @@ function confirmSheet(msg,onYes,yesLabel){ openSheet(`<h2>Bestätigen</h2><p sty
 function fmtDateLong(ds){ if(!ds)return""; const d=new Date(ds); return d.toLocaleDateString("de-DE",{weekday:"short",day:"2-digit",month:"2-digit",year:"numeric"}); }
 
 function customerForm(id){ const c=id?cust(id):{contacts:[]};
-  const opts=(arr,sel)=>arr.map(o=>`<option ${o===sel?"selected":""}>${o}</option>`).join("");
+  const opts=(arr,sel)=>(sel&&!arr.includes(sel)?[sel,...arr]:arr).map(o=>`<option ${o===sel?"selected":""}>${esc(o)}</option>`).join("");
   const statusOpts=Object.entries(STATUS).map(([k,v])=>`<option value="${k}" ${c.status===k?"selected":""}>${v.l}</option>`).join("");
-  const lkOpts=`<option value="">—</option>`+LANDKREISE.map(l=>`<option ${c.landkreis===l?"selected":""}>${l}</option>`).join("");
+  const lkOpts=`<option value="">—</option>`+(c.landkreis&&!LANDKREISE.includes(c.landkreis)?[c.landkreis,...LANDKREISE]:LANDKREISE).map(l=>`<option ${c.landkreis===l?"selected":""}>${esc(l)}</option>`).join("");
   openSheet(`<h2>${id?"Kunde bearbeiten":"Neue Praxis / Kunde"}</h2>
     <div class="field"><label>Name der Praxis / Einrichtung *</label><input id="f_name" value="${esc(c.name||'')}" placeholder="z. B. Hausarztpraxis Dr. Berger"></div>
     <div class="field-row"><div class="field"><label>Typ</label><select id="f_type">${opts(TYPES,c.type)}</select></div><div class="field"><label>Status</label><select id="f_status">${statusOpts}</select></div></div>
@@ -2333,11 +2639,12 @@ function customerForm(id){ const c=id?cust(id):{contacts:[]};
     <div class="field-row"><div class="field"><label>Landkreis</label><select id="f_lk">${lkOpts}</select></div><div class="field"><label>Ort/Stadtteil</label><input id="f_stadt" value="${esc(c.stadtteil||'')}"></div></div>
     <div class="field-row"><div class="field"><label>Straße</label><input id="f_str" value="${esc(c.strasse||'')}"></div><div class="field"><label>PLZ/Ort</label><input id="f_plz" value="${esc(c.plzOrt||'')}"></div></div>
     <div class="field-row"><div class="field"><label>Potenzial (Text)</label><input id="f_pot" value="${esc(c.potenzial||'')}" placeholder="~40 Proben/Woche"></div><div class="field"><label>Wert/Woche (Zahl)</label><input type="number" id="f_potn" value="${esc(c.potenzialNum||'')}" placeholder="40"></div></div><div class="field-row"><div class="field"><label>Breite (lat)</label><input id="f_lat" value="${c.lat!=null?c.lat:''}" placeholder="48.14"></div><div class="field"><label>Länge (lng)</label><input id="f_lng" value="${c.lng!=null?c.lng:''}" placeholder="11.58"></div></div><button class="link-btn" id="geoBtn" type="button">📍 Koordinaten aus Adresse ermitteln (online)</button>
+    <div class="field"><label>Sprechzeiten</label><input id="f_oh" value="${esc(c.sprechzeiten||'')}" placeholder="Mo-Fr 08:00-12:00, Mo,Di,Do 15:00-18:00"></div><div class="field"><label>Beste Besuchszeit (optional)</label><input id="f_bz" value="${esc(c.besuchszeit||'')}" placeholder="z. B. 11:30-12:15"></div>
     <div class="field"><label>Notiz</label><textarea id="f_notes">${esc(c.notes||'')}</textarea></div>
     <div class="field"><label>Etiketten (Komma-getrennt)</label><input id="f_tags" value="${esc((c.tags||[]).join(', '))}" placeholder="z. B. Neukunde, Preisverhandlung"></div>
     <div class="field"><label>Ansprechpartner</label><div id="contactList"></div><button class="link-btn" id="addContact">＋ Ansprechpartner hinzufügen</button></div>
     <button class="btn wide" id="saveCust">${id?"Speichern":"Anlegen"}</button>`);
-  let contacts=(c.contacts||[]).map(x=>({...x})); const roleOpts=sel=>ROLES.map(r=>`<option ${r===sel?"selected":""}>${r}</option>`).join("");
+  let contacts=(c.contacts||[]).map(x=>({...x})); const roleOpts=sel=>(sel&&!ROLES.includes(sel)?[esc(sel),...ROLES]:ROLES).map(r=>`<option ${r===sel?"selected":""}>${r}</option>`).join("");
   function drawContacts(){ const el=$("#contactList"); el.innerHTML="";
     contacts.forEach((k,i)=>{ const d=document.createElement("div"); d.className="contact-edit"; d.innerHTML=`<div><input placeholder="Name" value="${esc(k.name||'')}" data-ci="${i}" data-cf="name" style="margin-bottom:6px"><div class="field-row"><select data-ci="${i}" data-cf="role">${roleOpts(k.role)}</select><input placeholder="Telefon" value="${esc(k.phone||'')}" data-ci="${i}" data-cf="phone"></div><input placeholder="E-Mail" value="${esc(k.email||'')}" data-ci="${i}" data-cf="email" style="margin-top:6px"></div><button data-delc="${i}">✕</button>`; el.appendChild(d); });
     el.querySelectorAll("[data-ci]").forEach(inp=>inp.addEventListener("input",e=>{ contacts[+e.target.dataset.ci][e.target.dataset.cf]=e.target.value; }));
@@ -2346,7 +2653,8 @@ function customerForm(id){ const c=id?cust(id):{contacts:[]};
   $("#addContact").onclick=()=>{ contacts.push({name:"",role:"Arzt/Ärztin",phone:"",email:""}); drawContacts(); };
   const gb=$("#geoBtn"); if(gb)gb.onclick=async()=>{ const q=[$("#f_str").value,$("#f_plz").value].filter(Boolean).join(", ")||($("#f_name").value+" "+$("#f_stadt").value).trim(); if(!q){toast("Bitte Adresse/Ort eingeben");return;} const old=gb.textContent; gb.textContent="Suche Koordinaten…"; const r=await geocode(q); gb.textContent=old; if(r){ $("#f_lat").value=r.lat; $("#f_lng").value=r.lng; toast("Koordinaten gefunden"); } else toast("Nichts gefunden – Adresse prüfen"); };
   $("#saveCust").onclick=()=>{ const name=$("#f_name").value.trim(); if(!name){toast("Name fehlt");return;}
-    const data={name,type:$("#f_type").value,status:$("#f_status").value,fachrichtung:$("#f_fach").value.trim(),prio:$("#f_prio").value,landkreis:$("#f_lk").value,stadtteil:$("#f_stadt").value.trim(),strasse:$("#f_str").value.trim(),plzOrt:$("#f_plz").value.trim(),potenzial:$("#f_pot").value.trim(),potenzialNum:$("#f_potn").value.trim(),notes:$("#f_notes").value.trim(),tags:$("#f_tags").value.split(",").map(s=>s.trim()).filter(Boolean),lat:$("#f_lat").value?parseFloat($("#f_lat").value):null,lng:$("#f_lng").value?parseFloat($("#f_lng").value):null,contacts:contacts.filter(x=>x.name.trim())};
+    const data={name,type:$("#f_type").value,status:$("#f_status").value,fachrichtung:$("#f_fach").value.trim(),prio:$("#f_prio").value,landkreis:$("#f_lk").value,stadtteil:$("#f_stadt").value.trim(),strasse:$("#f_str").value.trim(),plzOrt:$("#f_plz").value.trim(),potenzial:$("#f_pot").value.trim(),potenzialNum:$("#f_potn").value.trim(),notes:$("#f_notes").value.trim(),sprechzeiten:$("#f_oh").value.trim(),besuchszeit:$("#f_bz").value.trim(),tags:$("#f_tags").value.split(",").map(s=>s.trim()).filter(Boolean),lat:$("#f_lat").value?parseFloat($("#f_lat").value):null,lng:$("#f_lng").value?parseFloat($("#f_lng").value):null,contacts:contacts.filter(x=>(x.name||"").trim()||(x.phone||"").trim()||(x.email||"").trim()).map(x=>({...x,name:(x.name||"").trim()||"Zentrale"}))};
+    if(id){ const o=cust(id); if((o.strasse!==data.strasse||o.plzOrt!==data.plzOrt)&&(o.strasse||o.plzOrt)&&(o.lat??null)===data.lat&&(o.lng??null)===data.lng){ data.lat=null; data.lng=null; } }
     if(id){ Object.assign(cust(id),data); } else { data.id=uid(); data.createdAt=new Date().toISOString(); DB.customers.push(data); state.customerId=data.id; }
     save(); closeSheet(); state.view="kundeDetail"; render(); toast("Gespeichert"); };
 }
@@ -2377,7 +2685,7 @@ function visitForm(cid,visitId){ const c=cust(cid); const ev=visitId?DB.visits.f
   { const _dv=$("#delVisit"); if(_dv)_dv.onclick=()=>deleteVisit(visitId); }
   $("#saveVisit").onclick=()=>{
     const muster=$("#chkMuster").dataset.on==="1", angebot=$("#chkAngebot").dataset.on==="1";
-    const data={date:$("#v_date").value||todayStr(),kind:$("#v_kind").value,topic:$("#v_topic").value.trim(),outcome:$("#v_out").value.trim(),nextStep:$("#v_next").value.trim(),followupDate:$("#v_fu").value||"",muster,angebot}; let v; if(ev){ Object.assign(ev,data); v=ev; } else { v={id:uid(),customerId:cid,createdAt:new Date().toISOString(),...data}; DB.visits.push(v); }
+    const data={date:$("#v_date").value||todayStr(),kind:$("#v_kind").value,topic:$("#v_topic").value.trim(),outcome:$("#v_out").value.trim(),nextStep:$("#v_next").value.trim(),followupDate:$("#v_fu").value||"",muster,angebot}; let v; if(ev){ const old=ev.followupDate||""; if(data.followupDate!==old){ const t=old?DB.tasks.find(x=>x.customerId===cid&&x.source==="visit"&&!x.done&&x.dueDate===old):null; if(t&&data.followupDate)t.dueDate=data.followupDate; else if(t)DB.tasks=DB.tasks.filter(x=>x!==t); else if(data.followupDate)DB.tasks.push({id:uid(),title:data.nextStep||("Wiedervorlage"+(c?" "+c.name:"")),customerId:cid,dueDate:data.followupDate,done:false,source:"visit",createdAt:new Date().toISOString()}); } Object.assign(ev,data); v=ev; } else { v={id:uid(),customerId:cid,createdAt:new Date().toISOString(),...data}; DB.visits.push(v); }
     if(!ev){ if(v.followupDate) DB.tasks.push({id:uid(),title:v.nextStep||("Wiedervorlage"+(c?" "+c.name:"")),customerId:cid,dueDate:v.followupDate,done:false,source:"visit",createdAt:new Date().toISOString()});
     const nd=parseInt($("#v_nach").value,10)||7;
     if(muster) DB.tasks.push({id:uid(),title:"Muster nachfassen"+(c?": "+c.name:""),customerId:cid,dueDate:addDays(nd),done:false,source:"muster",createdAt:new Date().toISOString()});
@@ -2408,6 +2716,7 @@ function bindRows(){
   app.querySelectorAll("[data-editask]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); const t=DB.tasks.find(x=>x.id===b.dataset.editask); taskForm(t?t.customerId:null,null,b.dataset.editask); }));
   app.querySelectorAll("[data-add]").forEach(b=>b.addEventListener("click",()=>{ const k=b.dataset.add; if(k==="customer")customerForm(); else if(k==="visit")visitForm(b.dataset.cid); else if(k==="task")taskForm(b.dataset.cid); else if(k==="pipeline")openPipelineForm(); }));
   app.querySelectorAll("[data-edit='customer']").forEach(b=>b.addEventListener("click",()=>customerForm(b.dataset.cid)));
+  app.querySelectorAll("[data-prep]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); openPrep(b.dataset.prep); }));
   app.querySelectorAll("[data-mail]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); useTemplate(b.dataset.mail); }));
   app.querySelectorAll("[data-rekl]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); complaintForm(null,b.dataset.rekl); }));
   app.querySelectorAll("[data-compl]").forEach(b=>b.addEventListener("click",e=>{ e.stopPropagation(); complaintForm(b.dataset.compl); }));
@@ -2420,7 +2729,7 @@ function bindRows(){
   app.querySelectorAll("[data-editvisit]").forEach(b=>b.addEventListener("click",()=>{ const p=b.dataset.editvisit.split("|"); visitForm(p[0],p[1]); }));
   app.querySelectorAll("[data-delvisit]").forEach(b=>b.addEventListener("click",()=>deleteVisit(b.dataset.delvisit)));
   app.querySelectorAll("[data-print]").forEach(b=>b.addEventListener("click",()=>printCustomer(b.dataset.print)));
-  app.querySelectorAll("[data-del='customer']").forEach(b=>b.addEventListener("click",()=>{ const id=b.dataset.cid; confirmSheet("Diesen Kunden inkl. Besuchen, Aufgaben, Reklamationen und Pipeline löschen?",()=>{ snapshot(); DB.customers=DB.customers.filter(c=>c.id!==id); DB.visits=DB.visits.filter(v=>v.customerId!==id); DB.tasks=DB.tasks.filter(t=>t.customerId!==id); DB.pipeline=DB.pipeline.filter(p=>p.customerId!==id); DB.complaints=DB.complaints.filter(x=>x.customerId!==id); DB.attachments=DB.attachments.filter(a=>a.customerId!==id); save(); nav("kunden"); toast("Gelöscht",{label:"Rückgängig",fn:undo}); }); }));
+  app.querySelectorAll("[data-del='customer']").forEach(b=>b.addEventListener("click",()=>{ const id=b.dataset.cid; confirmSheet("Diesen Kunden inkl. Besuchen, Aufgaben, Reklamationen und Pipeline löschen?",()=>{ snapshot(); { const o=cust(id); if(o&&o.osmId&&DB.scout&&DB.scout.hits){ const h=DB.scout.hits.find(x=>x.id===o.osmId); if(h)h.st="weg"; } } DB.customers=DB.customers.filter(c=>c.id!==id); DB.visits=DB.visits.filter(v=>v.customerId!==id); DB.tasks=DB.tasks.filter(t=>t.customerId!==id); DB.pipeline=DB.pipeline.filter(p=>p.customerId!==id); DB.complaints=DB.complaints.filter(x=>x.customerId!==id); DB.attachments=DB.attachments.filter(a=>a.customerId!==id); save(); nav("kunden"); toast("Gelöscht",{label:"Rückgängig",fn:undo}); }); }));
   bindNavOnly();
 }
 function goBack(){ const h=state._hist||[]; const prev=h.pop(); if(!prev){ nav("heute"); return; } state._back=true; state.view=prev.view; state.customerId=prev.customerId||null; render(); document.querySelectorAll("nav button").forEach(b=>b.classList.toggle("on",b.dataset.goto===state.view)); window.scrollTo(0,0); }
